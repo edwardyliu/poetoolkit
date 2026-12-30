@@ -443,8 +443,8 @@ export interface PluginMutationResult {
  * Every method is a typed wrapper around one IPC channel (named after each summary). Methods
  * return promises (`ipcRenderer.invoke`); `on*` methods subscribe to Main-to-renderer events and
  * return an unsubscribe function. To add a channel: extend this interface, register the handler
- * with `handleIpc` in `main/index.ts` (validate every argument), and expose it in
- * `preload/index.ts`.
+ * with `handleIpc` in the area's `main/ipc/<area>.ts` module (validate every argument), and expose
+ * it in `preload/index.ts`.
  */
 export interface PoeToolkitDesktopApi {
   /** Fetch only granted, visible cards for the current game zone. */
@@ -512,7 +512,7 @@ export interface PoeToolkitDesktopApi {
   /** Resets a plugin's config to its defaults. IPC: `plugins:resetConfig`. */
   resetPluginConfig(pluginId: string): Promise<PluginMutationResult>;
 
-  /** Fetches the list of trade leagues from GGG (cached 6 h). IPC: `leagues:fetch`. */
+  /** Fetches the list of trade leagues from GGG, bypassing the 30 min cache. IPC: `leagues:fetch`. */
   fetchLeagues(): Promise<string[]>;
   /** Detects the active league from local game files and applies it. IPC: `leagues:detect`. */
   detectLeague(): Promise<LeagueSyncPayload>;
@@ -544,11 +544,14 @@ export interface PoeToolkitDesktopApi {
   /** Quits PoEToolkit. IPC: `overlay:close`. */
   closeApp(): Promise<void>;
 
-  /** Refreshes the poe.ninja economy snapshot (cached 15 min). IPC: `market:refreshEconomy`. */
+  /** Fetches a fresh poe.ninja economy snapshot (never served from cache). IPC: `market:refreshEconomy`. */
   refreshEconomy(league?: string): Promise<EconomySnapshot>;
   /** Parses pasted item text and enriches it with prices. IPC: `market:parseItem`. */
   parseItemText(rawText: string): Promise<ParsedItemResponse>;
-  /** Parses the item currently on the clipboard. IPC: `market:captureClipboardItem`. */
+  /**
+   * Captures and parses the hovered item: sends the in-game copy keys while PoE 2 is focused,
+   * otherwise reads the clipboard. IPC: `market:captureClipboardItem`.
+   */
   captureClipboardItem(): Promise<ParsedItemResponse>;
   /** Runs a rate-limited GGG Trade2 search. IPC: `market:searchTrade2`. */
   searchTrade2(req: TradeSearchRequest): Promise<TradeSearchWithEstimateResult>;
@@ -557,9 +560,9 @@ export interface PoeToolkitDesktopApi {
 
   /** Searches the offline codex (quests, bosses, mechanics, items). IPC: `codex:search`. */
   searchCodex(query: string, category?: CodexCategory | 'All'): Promise<CodexSearchResult[]>;
-  /** Searches poe2wiki.net (cached 1 h). IPC: `wiki:search`. */
+  /** Searches poe2wiki.net (cached 2 h). IPC: `wiki:search`. */
   searchWiki(query: string): Promise<WikiSearchHit[]>;
-  /** Fetches a wiki article's Quick Read summary (cached 1 h). IPC: `wiki:summary`. */
+  /** Fetches a wiki article's Quick Read summary (cached 6 h). IPC: `wiki:summary`. */
   fetchWikiSummary(title: string): Promise<WikiArticleSummary | null>;
 
   /** Searches the PoE 2 base item catalog for the regex builder. IPC: `regex:searchBaseItems`. */
@@ -662,13 +665,16 @@ export interface PoeToolkitDesktopApi {
   ): Promise<PobBuildMutationResult>;
   /** Clones an existing saved PoB 2 build. IPC: `pob:cloneBuild`. */
   pobCloneBuild(id: string, newName?: string): Promise<PobBuildMutationResult>;
-  /** Deletes a saved PoB 2 build and all its snapshots. IPC: `pob:deleteBuild`. */
+  /**
+   * Deletes a saved PoB 2 build, its snapshots, and the `.build` files PoEToolkit synced for it
+   * (never other files in the `BuildPlanner` folder). IPC: `pob:deleteBuild`.
+   */
   pobDeleteBuild(id: string): Promise<PobDeleteBuildResult>;
   /** Marks a saved PoB 2 build as the active build. IPC: `pob:setActiveBuild`. */
   pobSetActiveBuild(id: string): Promise<PobBuildMutationResult>;
   /** Imports a PoB 2 build from a share code, XML, or `pobb.in` link. IPC: `pob:importBuild`. */
   pobImportBuild(params: PobImportBuildRequest): Promise<PobBuildMutationResult>;
-  /** Opens a file picker to import a `.xml` PoB 2 build file. IPC: `pob:importBuildFile`. */
+  /** Opens a file picker to import a PoB 2 `.xml` or PoE 2 `.build` file. IPC: `pob:importBuildFile`. */
   pobImportBuildFile(): Promise<PobBuildMutationResult | null>;
   /** Exports a saved PoB 2 build as a share code, XML, or `pobb.in` URL. IPC: `pob:exportBuild`. */
   pobExportBuild(params: PobExportBuildRequest): Promise<PobBuildExportResult>;

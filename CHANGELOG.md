@@ -44,6 +44,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PoB passive tree: upstream mastery artwork placeholders (`isOnlyImage`) are no longer drawn as 435 allocatable phantom nodes, and pathing keeps the main tree and each ascendancy in separate point pools (main-tree clicks could previously path into an ascendancy).
 - PoB level-up guidance ignores party members' level-ups from `Client.txt` (the player's character is `trackedCharacterName`, or learned from the first level-up matching the active build's class), and character names are no longer written to the dev log.
 - The PoB clipboard observer only reads the clipboard while Path of Exile 2 is in front (or the interactive overlay is on it), never while the game is not running.
+- Deleting a saved PoB build only removes `.build` files that PoEToolkit synced itself. It could previously delete a file of the same name that you had saved in the game's `BuildPlanner` folder.
+- **Create current profile** in the PoB migration guide keeps your target build active.
+- A PoB runtime update interrupted while starting (for example by a calculation) is retried instead of being recorded as a rejected release.
+- Starting PoEToolkit while it is already running shows the running copy instead of opening a second one with its own hotkeys and settings.
+- PoEToolkit shows an error message when it cannot start. A damaged local database is set aside as `poetoolkit.corrupt-<time>.sqlite` and replaced, with settings restored from their JSON copy.
+- Settings that fail validation are backed up, and only the invalid ones are reset to their defaults.
+- The pathofexile.com sign-in window closes with a message when the page cannot be loaded, and web pages can no longer use the camera, microphone, location, or notifications.
+- The Price Check hint names the hotkey you have set instead of always saying Ctrl+D.
+- Debug logs no longer contain your account name or the paths of the log and `Client.txt` files.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
