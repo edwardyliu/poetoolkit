@@ -334,7 +334,7 @@ function AppShell({ enabledPlugins }: { enabledPlugins: typeof RENDERER_PLUGINS 
             )}
             {economy.divineToExalted && (
               <span className="hidden rounded bg-obsidian-950 px-2 py-0.5 font-mono text-[10px] text-amber-200 ring-1 ring-zinc-800 sm:inline">
-                1 Div ≈ {economy.divineToExalted} Ex
+                1 Div ≈ {Number(economy.divineToExalted.toFixed(1))} Ex
               </span>
             )}
             {hasPendingUpdate && updateState.latestVersion && (

@@ -20,6 +20,7 @@ import {
   POE2_SAMPLE_ITEMS,
   type PriceCheckPluginConfig,
   type SelectedModFilter,
+  type ParsedItem,
   type SellPriceEstimate,
   type TradeListingItem,
 } from '@poetoolkit/core';
@@ -31,6 +32,23 @@ import { PluginItemInsights } from './PluginItemInsights.js';
 interface PriceCheckPanelProps {
   /** Compact floating popover mode used directly over Path of Exile 2 */
   compactOverlay?: boolean;
+}
+
+/** Names the ticked mods the search left out because the trade site has no matching stat. */
+function UnappliedModsNotice({
+  item,
+  result,
+}: {
+  item: ParsedItem;
+  result: TradeSearchWithEstimateResult | null;
+}) {
+  const mods = item.mods.filter((m) => result?.unappliedModIds?.includes(m.id));
+  if (mods.length === 0) return null;
+  return (
+    <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200">
+      Not used in this search (no matching trade stat): {mods.map((m) => m.displayText).join(', ')}
+    </div>
+  );
 }
 
 function ExpandableListingRow({
@@ -660,6 +678,7 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
 
               {/* Live Results (click any row to inspect full Prefixes & Suffixes!) */}
               <div className="space-y-1.5 border-t border-zinc-800/80 pt-2">
+                <UnappliedModsNotice item={item} result={tradeResult} />
                 {tradeResult?.requiresBrowserAuth ? (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200">
                     <span>Sign in once for live Trade2 API</span>
@@ -969,6 +988,7 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
               </div>
 
               <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
+                <UnappliedModsNotice item={item} result={tradeResult} />
                 {tradeResult?.requiresBrowserAuth && (
                   <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200">
                     <div className="flex items-center gap-1.5 font-semibold">

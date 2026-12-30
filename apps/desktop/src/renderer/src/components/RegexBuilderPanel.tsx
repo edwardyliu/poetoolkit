@@ -810,7 +810,7 @@ export function RegexBuilderPanel() {
                         const rowIdx = mappedPublicRows[tabName];
                         return (
                           <span
-                            key={tabName}
+                            key={`${idx}_${tabName}`}
                             className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-obsidian-950 px-1.5 py-0.5 text-zinc-200"
                           >
                             <span className="text-zinc-500">{idx + 1}.</span>

@@ -456,7 +456,7 @@ export function ItemLookupPanel() {
                         {entry.price && (
                           <div className="shrink-0 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-right">
                             <div className="text-[11px] font-bold text-amber-300">
-                              {entry.price.primaryValue} {entry.price.primaryCurrency}
+                              {Number(entry.price.primaryValue.toPrecision(entry.price.primaryValue >= 100 ? 5 : 3))} {entry.price.primaryCurrency}
                             </div>
                           </div>
                         )}
