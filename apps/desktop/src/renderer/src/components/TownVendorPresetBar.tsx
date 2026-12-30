@@ -188,6 +188,10 @@ export function TownVendorPresetBar() {
       customExcludes: preset.customExcludes,
       includeMode: preset.includeMode,
       manualRegex: preset.regex,
+      // The draft no longer holds the preset being edited, so Update must not overwrite that one.
+      editingPresetId: null,
+      presetName: '',
+      presetTarget: preset.target,
     });
     if (stashSnapshot && stashSnapshot.items.length > 0 && preset.target !== 'vendor') {
       setActiveStashRegex(preset.regex);

@@ -412,13 +412,9 @@ export function RegexBuilderPanel() {
       customExcludes: preset.customExcludes,
       includeMode: preset.includeMode,
       manualRegex: matchesFilters ? null : preset.regex,
-      ...(forEdit
-        ? {
-            editingPresetId: preset.id,
-            presetName: preset.name,
-            presetTarget: preset.target ?? 'both',
-          }
-        : { editingPresetId: null }),
+      editingPresetId: forEdit ? preset.id : null,
+      presetName: forEdit ? preset.name : '',
+      presetTarget: preset.target ?? 'both',
     });
     showToast(
       forEdit ? `Editing "${preset.name}" — adjust item/stats and click Update` : `Loaded "${preset.name}"`,
@@ -438,7 +434,7 @@ export function RegexBuilderPanel() {
       setActiveStashRegex(preset.regex);
     }
     const res = await window.poetoolkit.sendRegexToGame(preset.regex);
-    const dest = preset.target === 'vendor' || target === 'vendor' ? 'Vendor' : 'Stash';
+    const dest = (preset.target === 'both' ? target : preset.target) === 'vendor' ? 'Vendor' : 'Stash';
     showToast(
       res.ok ? `Highlighted "${preset.name}" in PoE 2 ${dest}!` : res.error || 'Failed to send regex',
       res.ok ? 'success' : 'warn',

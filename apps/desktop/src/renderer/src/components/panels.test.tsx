@@ -14,6 +14,7 @@ import { ItemLookupPanel } from './ItemLookupPanel.js';
 import { PriceCheckPanel } from './PriceCheckPanel.js';
 import { RegexBuilderPanel } from './RegexBuilderPanel.js';
 import { SettingsPanel } from './SettingsPanel.js';
+import { TownVendorPresetBar } from './TownVendorPresetBar.js';
 
 vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react')>()),
@@ -31,6 +32,8 @@ const api = {
   updateStashSearchConfig: vi.fn(),
   saveRegexPreset: vi.fn(),
   updateRegexPreset: vi.fn(),
+  sendRegexToGame: vi.fn(),
+  setOverlayMousePassthrough: vi.fn(),
   searchTrade2: vi.fn(),
   searchCodex: vi.fn(),
   fetchWikiSummary: vi.fn(),
@@ -43,7 +46,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   api.openExternalUrl.mockResolvedValue({ ok: true });
   api.searchCodex.mockResolvedValue([]);
-  vi.stubGlobal('window', { poetoolkit: api });
+  vi.stubGlobal('window', { poetoolkit: api, addEventListener: vi.fn(), removeEventListener: vi.fn() });
   vi.stubGlobal('document', { getElementById: () => null });
   store.setState({ plugins: createDefaultPluginRegistry().listSnapshots() });
 });
@@ -193,6 +196,48 @@ it('limits preset names and reports a rejected save', async () => {
   await view.settle();
   expect(api.saveRegexPreset.mock.calls[0][0].name.length).toBeLessThanOrEqual(60);
   expect(toast()).toContain('Could not save the preset');
+});
+
+const alpha = { ...preset, id: 'a', name: 'Alpha', target: 'vendor', regex: 'alpha' };
+const bravo = { ...preset, id: 'b', name: 'Bravo', target: 'stash', regex: 'bravo' };
+
+it.each(['town bar', 'preset list'])('stops editing a preset when another is loaded from the %s', async (from) => {
+  api.sendRegexToGame.mockResolvedValue({ ok: true });
+  api.saveRegexPreset.mockResolvedValue(settings());
+  store.setState({
+    currentZone: 'Clearfell Encampment',
+    settings: { ...settings(), savedRegexPresets: [alpha, bravo] as never },
+  });
+  const view = mount(<RegexBuilderPanel />);
+  view.click("Edit this preset's base item & stats");
+  expect(store.getState().regexDraft).toMatchObject({ editingPresetId: 'a', presetTarget: 'vendor' });
+  if (from === 'town bar') mount(<TownVendorPresetBar />).click('Bravo');
+  else view.click('Bravostashbravo');
+  await view.settle();
+  expect(store.getState().regexDraft).toMatchObject({
+    manualRegex: 'bravo', editingPresetId: null, presetName: '', presetTarget: 'stash',
+  });
+  view.click('Save');
+  expect(api.updateRegexPreset).not.toHaveBeenCalled();
+  expect(api.saveRegexPreset.mock.calls[0][0]).toMatchObject({ regex: 'bravo', target: 'stash' });
+  expect(api.saveRegexPreset.mock.calls[0][0].name).not.toBe('Alpha');
+});
+
+it.each([
+  ['vendor', 'stash', 'Stash'],
+  ['stash', 'vendor', 'Vendor'],
+  ['vendor', 'both', 'Vendor'],
+  ['stash', 'both', 'Stash'],
+] as const)('names where the search went (builder on %s, preset for %s)', async (target, presetFor, shown) => {
+  api.sendRegexToGame.mockResolvedValue({ ok: true });
+  store.setState((s) => ({
+    regexDraft: { ...s.regexDraft, target },
+    settings: { ...s.settings, savedRegexPresets: [{ ...bravo, target: presetFor }] as never },
+  }));
+  const view = mount(<RegexBuilderPanel />);
+  view.click('1-click apply & highlight in open PoE 2 Vendor / Stash');
+  await view.settle();
+  expect(toast()).toBe(`Highlighted "Bravo" in PoE 2 ${shown}!`);
 });
 
 // ---- Wiki ----
