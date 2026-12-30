@@ -187,6 +187,8 @@ export class PobService {
   private startupMaintenanceRan = false;
   /** Per-build background recalculation state (latest-wins, one calculation per build at a time). */
   private readonly recalcState = new Map<string, { running: boolean; dirty: boolean }>();
+  /** Ends when the last queued `.build` file is written and recorded. */
+  private plannerWrites: Promise<unknown> = Promise.resolve();
   /** Timer of the next periodic update check (see `schedulePeriodicChecks`). */
   private checkTimer: ReturnType<typeof setTimeout> | null = null;
   /** Debounce timer for automatic `.build` sync into PoE 2's `BuildPlanner` folder. */
@@ -601,6 +603,7 @@ export class PobService {
         summary = await this.engine.calculateBuild(xml);
         this.persistSummaryIfCurrent(parsed.id, xml, summary);
       } catch (err) {
+        this.persistSummaryIfCurrent(parsed.id, xml, null);
         warnings.push(err instanceof Error ? err.message : 'Build calculation deferred.');
       }
     } else {
@@ -614,11 +617,24 @@ export class PobService {
 
   /**
    * Stores `summary` only if the build still has the exact XML it was calculated from, so a slow
-   * calculation can never overwrite the summary of a newer edit.
+   * calculation can never overwrite the summary of a newer edit. `null` means the calculation
+   * failed and removes the numbers of the older version. Snapshots saved while the calculation ran
+   * get their numbers here.
    *
    * @returns `true` when the summary was stored.
    */
-  private persistSummaryIfCurrent(buildId: string, calculatedXml: string, summary: PobCalculationSummary): boolean {
+  private persistSummaryIfCurrent(
+    buildId: string,
+    calculatedXml: string,
+    summary: PobCalculationSummary | null,
+  ): boolean {
+    if (this.disposed) return false;
+    if (summary) {
+      for (const snapshot of this.localDb.listPobBuildSnapshots(buildId)) {
+        if (snapshot.summary || snapshot.xmlText !== calculatedXml) continue;
+        this.localDb.savePobBuildSnapshot({ ...snapshot, summary });
+      }
+    }
     const latest = this.localDb.getPobBuild(buildId);
     if (!latest || latest.xmlText !== calculatedXml) return false;
     this.localDb.updatePobBuildSummary(buildId, summary);
@@ -661,6 +677,7 @@ export class PobService {
             // If a newer edit arrived while this run failed, allow one retry for the fresher XML;
             // otherwise notify the renderer so `summaryPending` clears instead of hanging forever.
             if (!state.dirty || consecutiveErrors >= 2) {
+              this.persistSummaryIfCurrent(buildId, rec.xmlText, null);
               // Disabling the plugin also stops the calculation; that is not an error to report.
               const report = !this.disposed && this.isPluginEnabled();
               const error = (err instanceof Error && err.message) || 'Build calculation failed.';
@@ -761,17 +778,24 @@ export class PobService {
     }
   }
 
-  /** Writes one `.build` file and records it at once, so a later failure cannot leave it untracked. */
-  private async writePlannerFile(
+  /**
+   * Writes one `.build` file and records it at once, so a later failure cannot leave it untracked.
+   * Files are written one at a time, so two syncs never mistake each other's file for a foreign one.
+   */
+  private writePlannerFile(
     buildId: string,
     dir: string,
     exported: InGameBuildExportResult,
     usedNames: ReadonlySet<string> = new Set(),
   ): Promise<Pick<PobSyncedBuildPlannerFile, 'filename' | 'filePath' | 'bytesWritten'>> {
-    const name = await this.pickPlannerFilename(buildId, dir, exported.suggestedFilename, usedNames);
-    const written = await writeInGameBuildFileAtomic(dir, name, exported.json);
-    this.recordSyncedPlannerFile(buildId, { dir, name: written.filename });
-    return written;
+    const write = this.plannerWrites.then(async () => {
+      const name = await this.pickPlannerFilename(buildId, dir, exported.suggestedFilename, usedNames);
+      const written = await writeInGameBuildFileAtomic(dir, name, exported.json);
+      this.recordSyncedPlannerFile(buildId, { dir, name: written.filename });
+      return written;
+    });
+    this.plannerWrites = write.catch(() => undefined);
+    return write;
   }
 
   /** Keys of every `.build` file a build has written or would write (used only to protect files). */
@@ -1268,7 +1292,8 @@ export class PobService {
       label: (label?.trim() || `Level ${rec.doc.level} Snapshot`).slice(0, 80),
       level: rec.doc.level,
       xmlText: serializePobXml(rec.doc),
-      summary: rec.summary ?? null,
+      // Until a running calculation ends, the stored numbers belong to an older version.
+      summary: this.recalcState.has(buildId) ? null : (rec.summary ?? null),
       createdAtMs: Date.now(),
     };
     this.localDb.savePobBuildSnapshot(snapshot);

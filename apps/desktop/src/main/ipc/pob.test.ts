@@ -390,6 +390,23 @@ describe('pob:* IPC handlers + PobService', () => {
         expect.objectContaining({ calculationError: 'Lua error', summary: null }),
       ),
     );
+    const saved = await invokeIpc<PobBuildMutationResult>(
+      'pob:saveBuild', { ...equipped.doc, notes: 'x' }, { recalculate: false },
+    );
+    expect(saved.summary).toBeNull();
+  });
+
+  it('never stores the numbers of the version before an equip in a snapshot', async () => {
+    const { doc } = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'Snap' });
+    let finish!: (s: PobCalculationSummary) => void;
+    vi.mocked(fakeEngine.calculateBuild).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await invokeIpc('pob:equipItem', {
+      buildId: doc.id, slot: 'Weapon 1', rawOrPobItemText: POE2_SAMPLE_ITEMS[0].clipboardText,
+    });
+    const { pob } = t.ctx.services;
+    expect(pob.saveSnapshot(doc.id).summary).toBeNull();
+    finish({ ...SAMPLE_SUMMARY, combinedDps: 99_999 });
+    await vi.waitFor(() => expect(pob.listSnapshots(doc.id)[0].summary?.combinedDps).toBe(99_999));
   });
 
   it('validates tree and delta payloads and coalesces hover node deltas', async () => {
@@ -745,6 +762,24 @@ describe('pob:* IPC handlers + PobService', () => {
     await invokeIpc('pob:deleteBuild', old.doc.id);
     expect(fs.readdirSync(d2).sort()).toEqual(['B.build', 'Old.build']);
     expect(fs.readFileSync(`${d2}/Old.build`, 'utf8')).toBe('mine');
+  });
+
+  it('writes one file per stage when two first syncs overlap', async () => {
+    const fs = await import('node:fs');
+    const { doc } = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'B' });
+    // The slowest moment: the first sync has written its file but not recorded it yet.
+    const rename = fs.promises.rename;
+    const spy = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      await rename(from, to);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+    const sync = () =>
+      invokeIpc<{ files: { filename: string }[] }>('pob:syncToBuildPlanner', { buildId: doc.id, allSpecs: true });
+    const first = sync();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    const results = await Promise.all([first, new Promise((resolve) => setTimeout(resolve, 20)).then(sync)]);
+    spy.mockRestore();
+    expect(results.map((r) => r.files.map((f) => f.filename))).toEqual([['B.build'], ['B.build']]);
   });
 
   it('tracks the files a sync wrote before it failed', async () => {
