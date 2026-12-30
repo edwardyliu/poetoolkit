@@ -25,7 +25,7 @@ PoEToolkit is a TypeScript npm-workspaces monorepo. Dependencies point one way:
 | `apps/desktop/src/renderer/src/store/` | `@poetoolkit/desktop` | `useToolkitStore` (Zustand), `ToolkitState` | — |
 | `docs/` | — | Sphinx + Furo site (MyST Markdown), tested tutorial code (`docs/examples/`), the `tsapi` extension (`docs/_ext/`) | Build must pass with `-W` |
 | `scripts/` | — | Icons, release packaging, smoke test, `docs/extract-api.mjs` (TypeDoc → API model) | — |
-| `.github/workflows/` | — | `ci.yml`, `release.yml`, `docs.yml` (build + GitHub Pages deploy) | — |
+| `.github/workflows/` | — | `ci.yml`, `release.yml`, `docs.yml` (build + GitHub Pages deploy), `pob-upstream-sync.yml` (daily PoB re-pin) | — |
 
 ---
 

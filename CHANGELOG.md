@@ -40,6 +40,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `ARCHITECTURE.md` and `docs/PLUGIN_API.md` moved into the docs site (`docs/guide/`); `AGENTS.md` rewritten as the agent map. The GitHub wiki is disabled in favor of the site.
 
 ### Fixed
+- PoB migration guide: **Queue Nodes to HUD** now queues nodes on the stage or build you are migrating from, so the HUD shows them. Your chosen stages and ticked steps no longer reset, the tree diff follows the selected To Stage, and it clears when the overlay closes.
+- PoB builds: quick edits to skills, gems, config and notes no longer undo each other, creating a comparison build no longer replaces the one on screen, and character level and ascendancy save when you finish typing.
+- PoB panel: a passive tree that fails to load shows the error with **Retry** instead of loading forever, failed snapshot actions show a message, and pasted item text and the new build form stay open when saving fails.
+- Price check: a slow Trade2 result no longer appears under a different item, failed searches show a message, and listing details can be opened with the keyboard.
+- Regex search: hand-edited presets load exactly as saved, and a preset that cannot be saved shows a message.
+- Wiki: walkthroughs opened by a search can be closed, **Wiki Intro** falls back to the selected topic, and turning off inline Quick Read hides its buttons.
+- Settings: the default regex target and wiki category apply when the last search was empty, the `Client.txt` path saves when you finish typing, clearing the update repository restores the default, an auto-detected stash account is no longer overwritten with an old value, and plugin cards list every permission.
 - Installers now ship the bundled offline PoB runtime: `electron-builder.yml` resolved its `extraResources` paths from the wrong folder, so packaged builds silently left the snapshot out and needed a GitHub download on first launch.
 - PoB passive tree: upstream mastery artwork placeholders (`isOnlyImage`) are no longer drawn as 435 allocatable phantom nodes, and pathing keeps the main tree and each ascendancy in separate point pools (main-tree clicks could previously path into an ascendancy).
 - PoB level-up guidance ignores party members' level-ups from `Client.txt` (the player's character is `trackedCharacterName`, or learned from the first level-up matching the active build's class), and character names are no longer written to the dev log.

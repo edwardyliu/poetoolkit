@@ -136,7 +136,13 @@ Then make three edits. The compiler and the wiring tests point at anything you m
 1. **Add the ID to {js:obj}`BuiltinPluginId`** in `packages/core/src/plugins/types.ts`:
 
    ```ts
-   export type BuiltinPluginId = 'price-check' | 'regex-builder' | 'item-lookup' | 'session-tracker';
+   export type BuiltinPluginId =
+     | 'price-check'
+     | 'regex-builder'
+     | 'item-lookup'
+     | 'pob'
+     | 'community-addons'
+     | 'session-tracker';
    ```
 
    {js:obj}`OverlayPanelId` and {js:obj}`ToolModuleId` derive from this union, so TypeScript now
@@ -339,7 +345,7 @@ Append `sessionTrackerRendererPlugin` to `RENDERER_PLUGINS` in
 `apps/desktop/src/renderer/src/plugins/index.ts`. Without touching `App.tsx` or
 `SettingsPanel.tsx`, the plugin now gets:
 
-- a card with an Enable/Disable switch in **Settings → General & Plugins**,
+- a card with an Enable/Disable switch in **Settings → General**,
 - a **Settings tab** that exists only while it is enabled,
 - a row in **Settings → Panel Layouts** (label: `layoutLabel`, default `overlayTitle`),
 - a navigation tab in Companion mode and a draggable floating card over the game,
@@ -365,13 +371,15 @@ Things to know about the renderer side:
 
    ```ts
    /** Open the Session & Zone Timer (owned by `session-tracker`). */
-   sessionTracker: z.string().default('Ctrl+Shift+T'),
+   sessionTracker: z.string().default('Ctrl+Shift+Y'),
    ```
+
+   Pick a default no other action uses; {js:obj}`HotkeyConfigSchema` lists the ones taken.
 
    {js:obj}`PluginHotkeyAction` derives from the schema's keys, so `'sessionTracker'` is now a
    valid action.
 
-2. Declare it in the manifest: `hotkeyAction: 'sessionTracker', defaultHotkey: 'Ctrl+Shift+T'`.
+2. Declare it in the manifest: `hotkeyAction: 'sessionTracker', defaultHotkey: 'Ctrl+Shift+Y'`.
 3. Optionally set `hotkeyLabel` on the renderer descriptor for the Settings → Hotkeys row.
 
 That is all. Main registers the accelerator only while the plugin is enabled

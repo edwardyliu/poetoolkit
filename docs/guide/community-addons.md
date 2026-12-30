@@ -3,12 +3,12 @@
 ## Try the sample routes
 
 In the desktop **Addons** panel, expand **Bundled routes** and choose **Clearfell and camp**.
-Review the preview, install disabled and allow local zone matching. You can also import the files directly.
+Review the preview, choose **Install route** (it installs disabled), then allow local zone matching. You can also import the files directly.
 Start with `navigator.json` to see distinct checklists for Clearfell and Clearfell Encampment.
 The two smaller examples below demonstrate independent progress.
 
-1. Enable **Community Addons** in **Settings → General & Plugins**. Open its settings tab or **Addons** in the companion window.
-2. Choose **Import JSON** and select `essentials.json`. Inspect the text and choose **Install disabled**. Review local zone matching and allow it to enable the route.
+1. Enable **Community Addons** in **Settings → General**. Open its settings tab or **Addons** in the companion window.
+2. Choose **Import JSON** and select `essentials.json`. Inspect the text and choose **Install route** (it installs disabled). Review local zone matching and allow it to enable the route.
 3. Repeat with `fast.json`. Both routes use the same card and objective IDs. Checking one route leaves the other untouched.
 4. Enter Clearfell with the HUD visible. The click-through HUD shows matching cards. Open settings to check objectives, hide steps and choose a corner. A repeated zone event never checks a step. There is one local progress set per route across characters.
 5. To try an update, change the version to `1.1.0` in a copy and reword an objective. Import it under the same ID, inspect both versions, then confirm replacement. Approve matching again. **Roll back** restores the prior progress and discards later edits. **Remove** permanently deletes both versions and their settings.
