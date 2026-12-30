@@ -153,6 +153,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Imported stash files: items marked as corrupted are found by searches for corrupted items.
 - Price check: prices shown while poe.ninja is unreachable are called bundled reference prices instead of live ones.
 - Plugins: a plugin that fails while being stopped at shutdown can still release its resources.
+- Passive tree: a build made for an older tree version is drawn, planned and edited on that version, and switching to a build of another version loads the right tree.
+- Regex search: a stash tab order you are typing is no longer reset when other settings change.
+- PoB panel: a skill gem name typed while the build is saving is kept, and a name whose save failed comes back.
+- PoB panel: **Import** and the other build buttons stay disabled until every running action has finished.
+- Developer guides: only chat commands go through the chat command check. Pasted search text has its own check.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

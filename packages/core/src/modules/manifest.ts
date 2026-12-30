@@ -251,7 +251,7 @@ export const AppSettingsSchema = z.object({
   autoDetectLeague: z.boolean().default(true),
   /** Opacity of overlay panels over the game (0.45-1). */
   overlayOpacity: z.number().min(0.45).max(1).default(0.94),
-  /** Show the minimal status pill in click-through HUD mode. */
+  /** Show the status pill and community route cards in click-through HUD mode. */
   hudVisible: z.boolean().default(true),
   /** Deprecated and unused: the Companion window always opens when the game is not running. */
   companionModeFallback: z.boolean().default(true),
