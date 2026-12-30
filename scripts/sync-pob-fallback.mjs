@@ -417,7 +417,12 @@ async function main() {
     console.log(`[pob-sync] Upstream latest release is already pinned (${snapshot.tagName}); nothing to do.`);
     return;
   }
-  if (!repin && snapshot.metadata.manifestSha256 !== lock.manifestSha256) {
+  // Only an explicit --tag may replace the content of a tag that is already pinned.
+  if (
+    !requestedTag &&
+    lock?.tagName === snapshot.metadata.tagName &&
+    snapshot.metadata.manifestSha256 !== lock.manifestSha256
+  ) {
     throw new Error(
       `Upstream ${lock.tagName} no longer matches ${path.relative(ROOT, lockPath)} ` +
         `(file-set SHA-256 ${snapshot.metadata.manifestSha256} != ${lock.manifestSha256}). ` +

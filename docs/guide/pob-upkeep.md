@@ -35,8 +35,9 @@ set.
   local `npm run dev` sessions that need the offline runtime; release builds
   (`scripts/build-release.mjs`) run it before packaging, then stop unless the runtime starts and
   passes the smoke calculation.
-- `node scripts/sync-pob-fallback.mjs --latest` (or `--tag vX.Y.Z`) re-pins the lock. Re-pin the
-  same tag after changing the runtime file allowlist on purpose.
+- `node scripts/sync-pob-fallback.mjs --latest` (or `--tag vX.Y.Z`) re-pins the lock. `--latest`
+  stops when the pinned tag now holds other files. Find out why first. If upstream moved the tag for
+  a good reason, or you changed the runtime file allowlist on purpose, re-pin it with `--tag`.
 - Builds of the same lock with the same Node.js version are byte-identical, so an app update
   normally re-extracts the bundled runtime only when its content changed.
 
