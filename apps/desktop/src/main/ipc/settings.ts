@@ -69,7 +69,8 @@ export function registerSettingsHandlers(ctx: MainContext): void {
           sendToRenderer(ctx, 'event:leagueSync', {
             availableLeagues: state.availableLeagues,
             leagueDetection: state.leagueDetection,
-            settings: next,
+            // Read again: settings may have changed while the prices were downloading.
+            settings: settings.get(),
             economy,
           } satisfies LeagueSyncPayload);
         });

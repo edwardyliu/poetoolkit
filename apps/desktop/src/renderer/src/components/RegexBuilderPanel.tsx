@@ -434,7 +434,7 @@ export function RegexBuilderPanel() {
       setActiveStashRegex(preset.regex);
     }
     const res = await window.poetoolkit.sendRegexToGame(preset.regex);
-    const dest = (preset.target === 'both' ? target : preset.target) === 'vendor' ? 'Vendor' : 'Stash';
+    const dest = ((preset.target ?? 'both') === 'both' ? target : preset.target) === 'vendor' ? 'Vendor' : 'Stash';
     showToast(
       res.ok ? `Highlighted "${preset.name}" in PoE 2 ${dest}!` : res.error || 'Failed to send regex',
       res.ok ? 'success' : 'warn',
