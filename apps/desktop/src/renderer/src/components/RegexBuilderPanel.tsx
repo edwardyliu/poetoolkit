@@ -67,6 +67,9 @@ const QUICK_BASE_SUGGESTIONS = [
   'Precursor Tablet',
 ];
 
+/** Matches the limit in `SavedRegexPresetSchema`. */
+const PRESET_NAME_MAX_LENGTH = 60;
+
 const STAT_BY_ID = new Map(POE2_ITEM_STATS_CATALOG.map((s) => [s.id, s]));
 
 export function RegexBuilderPanel() {
@@ -348,7 +351,7 @@ export function RegexBuilderPanel() {
 
   // ---- Step 3 Actions: Save, Edit, Apply & Highlight ----
   const handleSaveOrUpdatePreset = async () => {
-    const name = presetName.trim() || suggestedName;
+    const name = (presetName.trim() || suggestedName).slice(0, PRESET_NAME_MAX_LENGTH);
     if (!activeRegex.trim()) {
       showToast('Pick a Base Item, Stat, or custom keyword before saving.', 'warn');
       return;
@@ -360,29 +363,7 @@ export function RegexBuilderPanel() {
         ? ('tablets' as const)
         : ('vendor-stash' as const);
 
-    if (editingPresetId) {
-      const existing = settings.savedRegexPresets.find((p) => p.id === editingPresetId);
-      const updated = await window.poetoolkit.updateRegexPreset({
-        id: editingPresetId,
-        name,
-        category: inferredCategory,
-        target: presetTarget,
-        regex: activeRegex,
-        baseItems,
-        selectedStats,
-        customIncludes,
-        customExcludes,
-        includeMode,
-        pinned: existing?.pinned ?? false,
-        createdAtMs: existing?.createdAtMs ?? Date.now(),
-      });
-      useToolkitStore.setState({ settings: updated });
-      updateRegexDraft({ editingPresetId: null, presetName: '' });
-      showToast(`Updated preset "${name}"`, 'success');
-      return;
-    }
-
-    const updated = await window.poetoolkit.saveRegexPreset({
+    const preset = {
       name,
       category: inferredCategory,
       target: presetTarget,
@@ -392,17 +373,37 @@ export function RegexBuilderPanel() {
       customIncludes,
       customExcludes,
       includeMode,
-      pinned: false,
-    });
-    useToolkitStore.setState({ settings: updated });
-    updateRegexDraft({ presetName: '' });
-    showToast(`Saved preset "${name}"`, 'success');
+    };
+    try {
+      if (editingPresetId) {
+        const existing = settings.savedRegexPresets.find((p) => p.id === editingPresetId);
+        const updated = await window.poetoolkit.updateRegexPreset({
+          ...preset,
+          id: editingPresetId,
+          pinned: existing?.pinned ?? false,
+          createdAtMs: existing?.createdAtMs ?? Date.now(),
+        });
+        useToolkitStore.setState({ settings: updated });
+        updateRegexDraft({ editingPresetId: null, presetName: '' });
+        showToast(`Updated preset "${name}"`, 'success');
+        return;
+      }
+
+      const updated = await window.poetoolkit.saveRegexPreset({ ...preset, pinned: false });
+      useToolkitStore.setState({ settings: updated });
+      updateRegexDraft({ presetName: '' });
+      showToast(`Saved preset "${name}"`, 'success');
+    } catch {
+      showToast('Could not save the preset. The search may be too long.', 'warn');
+    }
   };
 
   const applyPreset = (preset: SavedRegexPreset, forEdit = false) => {
     const hasStructured =
       (preset.baseItems && preset.baseItems.length > 0) ||
       (preset.selectedStats && preset.selectedStats.length > 0);
+    // A hand-edited regex differs from what the filters compile to; keep the saved one.
+    const matchesFilters = hasStructured && compileItemSearchRegex(preset).regex === preset.regex;
     updateRegexDraft({
       target: preset.target === 'vendor' ? 'vendor' : preset.target === 'stash' ? 'stash' : target,
       baseItems: preset.baseItems ?? [],
@@ -410,7 +411,7 @@ export function RegexBuilderPanel() {
       customIncludes: preset.customIncludes,
       customExcludes: preset.customExcludes,
       includeMode: preset.includeMode,
-      manualRegex: hasStructured ? null : preset.regex,
+      manualRegex: matchesFilters ? null : preset.regex,
       ...(forEdit
         ? {
             editingPresetId: preset.id,
@@ -809,7 +810,7 @@ export function RegexBuilderPanel() {
                         const rowIdx = mappedPublicRows[tabName];
                         return (
                           <span
-                            key={tabName}
+                            key={`${idx}_${tabName}`}
                             className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-obsidian-950 px-1.5 py-0.5 text-zinc-200"
                           >
                             <span className="text-zinc-500">{idx + 1}.</span>
@@ -1194,6 +1195,7 @@ export function RegexBuilderPanel() {
             <div className="mt-1.5 flex items-center gap-1">
               <input
                 aria-label="Preset name"
+                maxLength={PRESET_NAME_MAX_LENGTH}
                 value={presetName}
                 onChange={(e) => updateRegexDraft({ presetName: e.target.value })}
                 onKeyDown={(e) => {

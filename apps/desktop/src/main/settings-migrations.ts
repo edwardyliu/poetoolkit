@@ -3,7 +3,7 @@
  * is initialized.
  *
  * Each migration runs at most once per install: its ID is recorded in
- * `settings.appliedMigrations` (persisted in both SQLite and the `settings.json` mirror) and it is
+ * `settings.appliedMigrations` (persisted in both SQLite and the `poetoolkit-settings.json` mirror) and it is
  * skipped from then on. Add new migrations to the end of {@link SETTINGS_MIGRATIONS}; never
  * change or reorder an applied one.
  *

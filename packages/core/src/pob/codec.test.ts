@@ -12,6 +12,7 @@ import {
   parsePobXml,
   POB_SHARE_CODE_MAX_CHARS,
   POB_XML_MAX_BYTES,
+  restoreLegacyPobEnemy,
   serializePobXml,
   unescapeXml,
 } from './codec.js';
@@ -373,5 +374,87 @@ Crimson Jewel
         { ...validTree, nodes: [{ ...validTree.nodes[0], x: NaN }] },
       ).reasons.length,
     ).toBeGreaterThanOrEqual(5);
+  });
+
+  /** Imports, exports, and imports again; a second export must not lose or change anything. */
+  const roundTrip = (inner: string) => {
+    const doc = parsePobXml(`<PathOfBuilding2><Build level="1"/>${inner}</PathOfBuilding2>`, { id: 'rt', nowMs: 1 });
+    const xml = serializePobXml(doc);
+    expect(serializePobXml(parsePobXml(xml, { id: 'rt', nowMs: 1 }))).toBe(xml);
+    return { doc, xml };
+  };
+
+  it('round-trips the passive attribute and variant choices of a desktop PoB build', () => {
+    const { doc, xml } = roundTrip(`<Tree activeSpec="1"><Spec title="A" treeVersion="0_4" classId="2" ascendClassId="0" nodes="1,2,3,4,5">
+      <Overrides>
+        <VariantOverride effectId="77" nodeId="5"/>
+        <AttributeOverride dexNodes="2" intNodes="" strNodes="1,3"><other dn="Omniscience" id="4"/></AttributeOverride>
+      </Overrides></Spec></Tree>`);
+    expect(doc.treeSpecs[0].attributeChoices).toEqual({ '1': 'str', '2': 'dex', '3': 'str' });
+    expect(xml).toContain('<VariantOverride effectId="77" nodeId="5"/>');
+    // Upstream fails on a missing list, so an empty one must still be written.
+    expect(xml).toContain(
+      '<AttributeOverride strNodes="1,3" dexNodes="2" intNodes=""><other dn="Omniscience" id="4"/></AttributeOverride>',
+    );
+  });
+
+  it('writes attribute choices saved by older versions where the engine reads them', () => {
+    const { doc, xml } = roundTrip(
+      '<Tree><Spec treeVersion="0_4" nodes="1,2" poetoolkitAttributeChoices="1:int,2:dex"/></Tree>',
+    );
+    expect(doc.treeSpecs[0].attributeChoices).toEqual({ '1': 'int', '2': 'dex' });
+    expect(xml).toContain('<AttributeOverride strNodes="" dexNodes="2" intNodes="1">');
+    expect(serializePobXml(createBlankPobBuild({ id: 'b' }))).not.toContain('<Overrides>');
+  });
+
+  it.each([
+    ['None', 'None'],
+    ['Boss', 'Boss'],
+    ['Uber', 'Uber'],
+    ['uber', 'Uber'],
+    ['Uber Atziri', 'Boss'],
+    ['Shaper', 'Pinnacle'],
+  ])('imports and exports the enemy preset %s as %s', (raw, expected) => {
+    const { doc, xml } = roundTrip(`<Config><Input name="enemyIsBoss" string="${raw}"/></Config>`);
+    expect(doc.config.enemyIsBoss).toBe(expected);
+    expect(xml).toContain(`<Input name="enemyIsBoss" string="${expected}"/>`);
+  });
+
+  it('treats a build without an enemy preset as Pinnacle, like upstream', () => {
+    expect(roundTrip('<Config/>').doc.config.enemyIsBoss).toBe('Pinnacle');
+    expect(roundTrip('').doc.config.enemyIsBoss).toBe('Pinnacle');
+  });
+
+  it('keeps the results of builds saved before the enemy preset was always written', () => {
+    const blank = createBlankPobBuild({ id: 'b' });
+    const xml = serializePobXml(blank);
+    const legacyXml = xml.replace(/.*enemyIsBoss.*\n/, '');
+    expect(legacyXml).not.toBe(xml);
+    expect(restoreLegacyPobEnemy(blank, legacyXml).config.enemyIsBoss).toBe('Pinnacle');
+    expect(restoreLegacyPobEnemy(blank, xml)).toBe(blank);
+    const boss = { ...blank, config: { ...blank.config, enemyIsBoss: 'Boss' as const } };
+    expect(restoreLegacyPobEnemy(boss, legacyXml)).toBe(boss);
+  });
+
+  it('only counts skill groups in Full DPS that desktop PoB marked for it', () => {
+    const { doc } = roundTrip(`<Skills><SkillSet id="1">
+      <Skill enabled="true" includeInFullDPS="true"/>
+      <Skill enabled="true" includeInFullDPS="nil"/>
+      <Skill enabled="true" includeInFullDPS="false"/>
+      <Skill enabled="true"/></SkillSet></Skills>`);
+    expect(doc.skillGroups.map((g) => g.includeInFullDps)).toEqual([true, false, false, false]);
+  });
+
+  it('round-trips every config set, custom modifiers, and placeholders', () => {
+    const mapping = '<ConfigSet id="1" title="Mapping"><Input name="enemyIsBoss" string="None"/></ConfigSet>';
+    const mods = '<CustomModifierBlock enabled="true" title="Extra">\n10% increased Damage &amp; more\n</CustomModifierBlock>';
+    const { doc, xml } = roundTrip(`<Config activeConfigSet="2">${mapping}<ConfigSet id="2" title="Boss &amp; Co">
+      <Input name="usePowerCharges" boolean="true"/><Placeholder name="enemyLevel" number="84"/>${mods}</ConfigSet></Config>`);
+    expect(doc.config).toMatchObject({ enemyIsBoss: 'Pinnacle', entries: { usePowerCharges: true } });
+    expect(xml).toContain('<Config activeConfigSet="2">');
+    expect(xml).toContain('<ConfigSet id="2" title="Boss &amp; Co">');
+    expect(xml).toContain('<Placeholder name="enemyLevel" number="84"/>');
+    expect(xml).toContain(mods);
+    expect(xml).toContain(mapping);
   });
 });

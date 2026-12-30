@@ -661,7 +661,7 @@ export function buildPobMigrationPlan(input: PobMigrationPlanInput): PobMigratio
 
   const planKey = [
     mode,
-    sourceBuild?.id ?? `lvl${currentLevel}`,
+    sourceBuild?.id ?? 'progress',
     sourceSpecIdx,
     targetBuild.id,
     targetSpecIdx,
@@ -899,6 +899,9 @@ export function buildPobMigrationPlan(input: PobMigrationPlanInput): PobMigratio
   const mainAllocates = allocateNodes.filter((n) => !n.isAscendancy);
   const ascAllocates = allocateNodes.filter((n) => n.isAscendancy);
   if (mainAllocates.length > 0) {
+    const queueHint = sourceBuild
+      ? 'Use the "Queue Nodes to HUD" button to step through connected pathing.'
+      : 'Allocate connected nodes first, starting at your class start.';
     const keyMilestones = mainAllocates.filter(
       (n) => n.kind === 'keystone' || n.kind === 'notable',
     );
@@ -907,11 +910,11 @@ export function buildPobMigrationPlan(input: PobMigrationPlanInput): PobMigratio
       title: `Allocate ${mainAllocates.length} main-tree node${mainAllocates.length === 1 ? '' : 's'} outward from kept pathing`,
       detail:
         keyMilestones.length > 0
-          ? `Use "Send to Next Passive HUD" to step through connected pathing. Priority targets: ${keyMilestones
+          ? `${queueHint} Priority targets: ${keyMilestones
               .slice(0, 6)
               .map((n) => n.name)
               .join(', ')}.`
-          : 'Click "Send to Next Passive HUD" to track these nodes automatically as you level.',
+          : queueHint,
       badge: `+${mainAllocates.length} pts`,
       tone: 'emerald',
     });

@@ -350,9 +350,8 @@ export function StashRailCalibrator() {
   const addPublicTab = () => {
     const clean = newPublicTabName.trim();
     if (!clean) return;
-    if (!draftPublicTabs.some((t) => t.toLowerCase() === clean.toLowerCase())) {
-      setDraftPublicTabs((prev) => [...prev, clean]);
-    }
+    // PoE 2 allows several tabs with the same name
+    setDraftPublicTabs((prev) => [...prev, clean]);
     setNewPublicTabName('');
   };
 
@@ -544,7 +543,7 @@ export function StashRailCalibrator() {
                 const assignedRow = sortedPublicRows[idx];
                 return (
                   <div
-                    key={tabName}
+                    key={`${idx}_${tabName}`}
                     className="flex items-center justify-between gap-1.5 rounded-md border border-zinc-800 bg-obsidian-950/80 px-2 py-1"
                   >
                     <div className="flex min-w-0 items-center gap-1.5">

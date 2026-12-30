@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import sample from '../../../../examples/routes/essentials.json';
 import fast from '../../../../examples/routes/fast.json';
+import { routeCards } from './inventory.js';
 import { compareVersions, decodeRoute, matchingCards, reconcile, ROUTE_LIMIT } from './routes.js';
 
 const parse = (raw: string) => decodeRoute(new TextEncoder().encode(raw));
@@ -46,4 +47,14 @@ it('checks strict keys, unique IDs, permissions and version boundaries', () => {
   expect(compareVersions('1.10.0', '1.9.9')).toBeGreaterThan(0);
   expect(compareVersions('0.0.0', '1.0.0')).toBeLessThan(0);
   expect(compareVersions('1.0.1', '1.0.1')).toBe(0);
+});
+
+it('leaves cards named like object members at their automatic position', () => {
+  const route = read({ ...sample, cards: [{ ...card, id: 'constructor' }] });
+  const entry = { route, digest: 'd', grant: 'd', enabled: true, progress: reconcile(route) };
+  const [shown] = routeCards([entry], card.zone);
+  expect(shown.position).toBeUndefined();
+  expect(() => structuredClone(shown)).not.toThrow();
+  entry.progress.positions.constructor = [1, 0];
+  expect(routeCards([entry], card.zone)[0].position).toEqual([1, 0]);
 });

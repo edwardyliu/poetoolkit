@@ -97,6 +97,7 @@ describe('PluginRegistryError & error codes', () => {
         }),
       )
       .register(makePlugin('saved'))
+      .register(makePlugin('saved-on'))
       .register(
         makePlugin('init-crash', {
           onInit: () => {
@@ -112,7 +113,10 @@ describe('PluginRegistryError & error codes', () => {
         }),
       );
 
-    await registry.initializeAll({ saved: { enabled: false, config: { limit: -5 } } });
+    await registry.initializeAll({
+      saved: { enabled: false, config: { limit: -5 } },
+      'saved-on': { enabled: true, config: { limit: -5 } },
+    });
 
     expect(registry.getSnapshot('flaky')).toMatchObject({
       status: 'error',
@@ -124,6 +128,13 @@ describe('PluginRegistryError & error codes', () => {
       lastErrorCode: 'INVALID_SAVED_CONFIG',
       config: { limit: 5 },
     });
+    // An enabled plugin still reports the reset until its config is changed
+    expect(registry.getSnapshot('saved-on')).toMatchObject({
+      status: 'enabled',
+      lastErrorCode: 'INVALID_SAVED_CONFIG',
+      config: { limit: 5 },
+    });
+    expect((await registry.updatePluginConfig('saved-on', { limit: 6 })).lastErrorCode).toBeUndefined();
     expect(registry.getSnapshot('init-crash')?.lastErrorCode).toBe('HOOK_FAILED');
 
     const disabled = await registry.setEnabled('disable-crash', false);

@@ -138,6 +138,11 @@ export function formatExaltedOrDivine(exaltedAmount: number, divToEx: number): s
   return `${Number(exaltedAmount.toFixed(1))} Ex`;
 }
 
+/** Rounds a unit price for text without turning cheap items into zero. */
+function displayNumber(value: number): number {
+  return Number(value >= 1 ? value.toFixed(2) : value.toPrecision(3));
+}
+
 function percentile(sortedAsc: number[], p: number): number {
   if (sortedAsc.length === 0) return 0;
   if (sortedAsc.length === 1) return sortedAsc[0];
@@ -250,6 +255,11 @@ export function estimateItemSellPrice(options: {
   const divToEx = snap?.divineToExalted && snap.divineToExalted > 0 ? snap.divineToExalted : 120;
   const affixSummary = analyzeItemAffixes(item);
 
+  const stackMult = item.stackSize && item.stackSize > 1 ? item.stackSize : 1;
+  // Listings do not say how many items their price covers, so it is not multiplied by the stack
+  const unitLabel = stackMult > 1 ? ' each' : '';
+  const unitNote = stackMult > 1 ? ` Price is per unit, not for your stack of ${stackMult}.` : '';
+
   // 1. Live comparable Trade2 listings take priority for Rare/Magic/Modded items (and verify Uniques)
   const normalizedPrices: number[] = [];
   for (const listing of listings) {
@@ -308,9 +318,9 @@ export function estimateItemSellPrice(options: {
       divineToExaltedRate: divToEx,
       sampleCount: originalCount,
       trimmedOutliers,
-      recommendedLabel: `~${fairStr}`,
+      recommendedLabel: `~${fairStr}${unitLabel}`,
       rangeLabel: rangeStr,
-      reasoning: `Trimmed median across ${originalCount} live listings${filterNote} (normalized at 1 Div = ${divToEx} Ex${trimmedOutliers > 0 ? `, ${trimmedOutliers} outlier${trimmedOutliers === 1 ? '' : 's'} excluded` : ''}).`,
+      reasoning: `Trimmed median across ${originalCount} live listings${filterNote} (normalized at 1 Div = ${displayNumber(divToEx)} Ex${trimmedOutliers > 0 ? `, ${trimmedOutliers} outlier${trimmedOutliers === 1 ? '' : 's'} excluded` : ''}).${unitNote}`,
       affixSummary,
     };
   }
@@ -322,7 +332,6 @@ export function estimateItemSellPrice(options: {
       (instantPrice.divineValue !== undefined
         ? instantPrice.divineValue * divToEx
         : normalizeCurrencyToExalted(instantPrice.primaryValue, instantPrice.primaryCurrency, economy) ?? 0);
-    const stackMult = item.stackSize && item.stackSize > 1 ? item.stackSize : 1;
     const totalEx = unitEx * stackMult;
     const fairStr = formatExaltedOrDivine(totalEx, divToEx);
 
@@ -339,7 +348,7 @@ export function estimateItemSellPrice(options: {
       recommendedLabel: `~${fairStr}`,
       reasoning:
         stackMult > 1
-          ? `Based on ${instantPrice.source} unit price (${instantPrice.primaryValue} ${instantPrice.primaryCurrency}) × stack of ${stackMult}.`
+          ? `Based on ${instantPrice.source} unit price (${displayNumber(instantPrice.primaryValue)} ${instantPrice.primaryCurrency}) × stack of ${stackMult}.`
           : `Live ${instantPrice.source} market price for ${instantPrice.name}.`,
       affixSummary,
     };
@@ -358,8 +367,8 @@ export function estimateItemSellPrice(options: {
       divineToExaltedRate: divToEx,
       sampleCount: 1,
       trimmedOutliers: 0,
-      recommendedLabel: `~${formatExaltedOrDivine(onlyEx, divToEx)}`,
-      reasoning: 'Only 1 comparable listing found — broaden mod filters slightly for a stronger price range.',
+      recommendedLabel: `~${formatExaltedOrDivine(onlyEx, divToEx)}${unitLabel}`,
+      reasoning: `Only 1 comparable listing found — broaden mod filters slightly for a stronger price range.${unitNote}`,
       affixSummary,
     };
   }

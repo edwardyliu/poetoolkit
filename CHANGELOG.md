@@ -45,10 +45,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Price checks and search pastes put a copied image or file back on the clipboard.
 - Search text sent to the game is limited to the 250 characters its search box accepts, and two quick sends can no longer mix.
 - A crafted Path of Building share code, `pobb.in` link or item text can no longer freeze the app.
+- PoB migration guide: **Queue Nodes to HUD** now queues nodes on the stage or build you are migrating from, so the HUD shows them. Your chosen stages and ticked steps no longer reset, the tree diff follows the selected To Stage, and it clears when the overlay closes.
+- PoB builds: quick edits to skills, gems, config and notes no longer undo each other, creating a comparison build no longer replaces the one on screen, and character level and ascendancy save when you finish typing.
+- PoB panel: a passive tree that fails to load shows the error with **Retry** instead of loading forever, failed snapshot actions show a message, and pasted item text and the new build form stay open when saving fails.
+- Price check: a slow Trade2 result no longer appears under a different item, failed searches show a message, and listing details can be opened with the keyboard.
+- Regex search: hand-edited presets load exactly as saved, and a preset that cannot be saved shows a message.
+- Wiki: walkthroughs opened by a search can be closed, **Wiki Intro** falls back to the selected topic, and turning off inline Quick Read hides its buttons.
+- Settings: the default regex target and wiki category apply when the last search was empty, the `Client.txt` path saves when you finish typing, clearing the update repository restores the default, an auto-detected stash account is no longer overwritten with an old value, and plugin cards list every permission.
 - Installers now ship the bundled offline PoB runtime: `electron-builder.yml` resolved its `extraResources` paths from the wrong folder, so packaged builds silently left the snapshot out and needed a GitHub download on first launch.
 - PoB passive tree: upstream mastery artwork placeholders (`isOnlyImage`) are no longer drawn as 435 allocatable phantom nodes, and pathing keeps the main tree and each ascendancy in separate point pools (main-tree clicks could previously path into an ascendancy).
 - PoB level-up guidance ignores party members' level-ups from `Client.txt` (the player's character is `trackedCharacterName`, or learned from the first level-up matching the active build's class), and character names are no longer written to the dev log.
 - The PoB clipboard observer only reads the clipboard while Path of Exile 2 is in front (or the interactive overlay is on it), never while the game is not running.
+- Deleting a saved PoB build only removes `.build` files that PoEToolkit synced itself. It could previously delete a file of the same name that you had saved in the game's `BuildPlanner` folder.
+- **Create current profile** in the PoB migration guide keeps your target build active.
+- A PoB runtime update interrupted while starting (for example by a calculation) is retried instead of being recorded as a rejected release.
+- Starting PoEToolkit while it is already running shows the running copy instead of opening a second one with its own hotkeys and settings.
+- PoEToolkit shows an error message when it cannot start. A damaged local database is set aside as `poetoolkit.corrupt-<time>.sqlite` and replaced, with settings restored from their JSON copy.
+- Settings that fail validation are backed up, and only the invalid ones are reset to their defaults.
+- The pathofexile.com sign-in window closes with a message when the page cannot be loaded, and web pages can no longer use the camera, microphone, location, or notifications.
+- The Price Check hint names the hotkey you have set instead of always saying Ctrl+D.
+- Debug logs no longer contain your account name or the paths of the log and `Client.txt` files.
+- Trade searches and stash sync respect every GGG rate-limit window and any active cooldown, so quick repeated price checks no longer risk a long lockout. When the wait is long, the price check shows the remaining time instead of hanging, and a stalled connection no longer blocks later requests.
+- Prices no longer mix leagues when poe.ninja is unreachable after a league switch, a single failed poe.ninja category keeps its last known prices, and exchange rates are correct when poe.ninja lists prices in Divine or Chaos Orbs.
+- Price estimates count only the modifiers the trade search could really filter by, and mark listing prices of stackable items as per unit.
+- Regex builder: base names with parentheses (for example `Waystone (Tier 15)`) and minimum values or items of 1000 and more now match, and the bow, staff, ring, and body armour slot filters no longer pick up crossbows, quarterstaves, "Dualstring" bows, or `Armour:` lines. Presets saved earlier keep their old expression until saved again.
+- Stash tabs that share a name keep their place in the tab order, and importing a stash file with such tabs no longer loses items.
+- A community route card with an unusual ID such as `constructor` no longer hides all route cards.
+- Plugins: disabling a plugin also disables plugins that depend on it indirectly, and Settings says when a plugin's invalid saved settings were reset.
+- PoB calculations now follow the build's own settings, so DPS, EHP and attributes can change for existing builds:
+  - Strength, Dexterity and Intelligence choices on passive nodes are imported from and exported to desktop PoB, and count in the results.
+  - The enemy preset is always passed to the engine. `None` was calculated against a Pinnacle boss before; blank builds now really use a standard monster. Uber is kept, and a build that names no preset is shown as Pinnacle, as in desktop PoB.
+  - Imported skill groups count in Full DPS only when their author ticked them. Import a saved build again to correct its total.
+  - Custom modifiers and all config sets of an imported build are kept.
+- Price checks and the PoB gear view read more item text: headers of unique, fractured, desecrated and crafted modifiers, `Requires: Level N` lines, negative roll ranges, and Fire, Cold and Lightning Damage, which now count in the weapon's DPS.
+- Importing an in-game `.build` file that lists several items for one slot equips the highest-level one.
+- Build sync and league detection find the game's folder when Windows Documents was moved, for example by OneDrive.
+- A chosen browser that fails to start is reported instead of causing an unexpected error.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

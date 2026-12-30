@@ -22,19 +22,26 @@ interface BrowserCandidateSpec {
 export interface BrowserLauncherDeps {
   /** File-existence check (default `fs.existsSync`). */
   existsSync?: (p: string) => boolean;
-  /** Launches a detached browser process (default `child_process.spawn` + `unref`). */
-  spawnDetached?: (exe: string, args: string[]) => void;
+  /**
+   * Launches a detached browser process (default `child_process.spawn` + `unref`). A returned
+   * promise settles once the process has started or failed to start.
+   */
+  spawnDetached?: (exe: string, args: string[]) => void | Promise<void>;
   /** Environment used to resolve `ProgramFiles` and `LOCALAPPDATA` (default `process.env`). */
   env?: Record<string, string | undefined>;
 }
 
-function defaultSpawnDetached(exe: string, args: string[]): void {
-  const child = spawn(exe, args, {
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: false,
+function defaultSpawnDetached(exe: string, args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(exe, args, {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false,
+    });
+    child.on('error', reject);
+    child.once('spawn', resolve);
+    child.unref();
   });
-  child.unref();
 }
 
 /**
@@ -58,7 +65,7 @@ export function isAllowedWebUrl(url: string): boolean {
  */
 export class WindowsBrowserLauncherAdapter implements IBrowserLauncherAdapter {
   private readonly existsSyncFn: (p: string) => boolean;
-  private readonly spawnDetachedFn: (exe: string, args: string[]) => void;
+  private readonly spawnDetachedFn: (exe: string, args: string[]) => void | Promise<void>;
   private readonly env: Record<string, string | undefined>;
 
   constructor(deps?: BrowserLauncherDeps) {
@@ -202,7 +209,7 @@ export class WindowsBrowserLauncherAdapter implements IBrowserLauncherAdapter {
     if (browserId === 'custom' && options.customExecutablePath) {
       if (this.existsSyncFn(options.customExecutablePath)) {
         try {
-          this.spawnDetachedFn(options.customExecutablePath, [url]);
+          await this.spawnDetachedFn(options.customExecutablePath, [url]);
           return { ok: true, browserUsed: path.win32.basename(options.customExecutablePath) };
         } catch (err) {
           return {
@@ -217,7 +224,7 @@ export class WindowsBrowserLauncherAdapter implements IBrowserLauncherAdapter {
       const match = installed.find((b) => b.id === browserId && b.executablePath);
       if (match) {
         try {
-          this.spawnDetachedFn(match.executablePath, [url]);
+          await this.spawnDetachedFn(match.executablePath, [url]);
           return { ok: true, browserUsed: match.name };
         } catch (err) {
           return {

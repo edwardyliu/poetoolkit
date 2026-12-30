@@ -61,6 +61,22 @@ describe('sanitizeDebugMeta & formatDebugLogLine', () => {
     expect(sanitizeDebugMeta(undefined)).toBeUndefined();
   });
 
+  it('redacts account names and local paths by exact key', () => {
+    expect(
+      sanitizeDebugMeta({
+        accountName: 'Exile#1234',
+        nested: { clientLogPath: 'C:\\Users\\exile\\Client.txt', filePath: '/home/exile/a.json' },
+        path: '/trade2',
+        filename: 'Build.build',
+      }),
+    ).toEqual({
+      accountName: '[REDACTED]',
+      nested: { clientLogPath: '[REDACTED]', filePath: '[REDACTED]' },
+      path: '/trade2',
+      filename: 'Build.build',
+    });
+  });
+
   it('formats single-line timestamped log entries consistently', () => {
     const line = formatDebugLogLine({
       timestampMs: new Date(2026, 11, 14, 9, 5, 7, 42).getTime(),

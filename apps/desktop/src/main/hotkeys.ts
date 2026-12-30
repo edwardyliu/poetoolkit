@@ -113,9 +113,10 @@ export async function handleHotkeyAction(
     const captured = await enrichParsedItem(ctx, rawText ? parsePoE2Item(rawText) : null);
 
     if (!captured.item && status.gameAttached) {
+      const accelerator = ctx.settings.get().hotkeys.priceCheck || 'the Price Check hotkey';
       mainWindow.webContents.send('event:hotkeyTriggered', {
         action,
-        toastMessage: 'Hover an item in Path of Exile 2 before pressing Ctrl+D.',
+        toastMessage: `Hover an item in Path of Exile 2 before pressing ${accelerator}.`,
       } satisfies HotkeyTriggeredEvent);
       return;
     }

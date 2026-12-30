@@ -37,6 +37,7 @@ import {
   type UpdateState,
   type WikiArticleSummary,
   type WikiSearchHit,
+  WIKI_LOOKUP_PLUGIN,
 } from '@poetoolkit/core';
 import type {
   GameLogEvent,
@@ -50,6 +51,7 @@ import type {
   AnchorPoint,
   CharacterLevelState,
   ParsedItemResponse,
+  PobBuildMutationResult,
   PobCreateBuildRequest,
   PobEquipItemRequest,
   PobImportBuildRequest,
@@ -181,6 +183,22 @@ function mergePersistedWikiDraft(
   };
 }
 
+/** Starts an empty (or missing) regex draft on the plugin's configured default target. */
+function seedRegexDraft(draft: RegexDraftState, defaultTarget: RegexDraftState['target']): RegexDraftState {
+  const isEmpty =
+    draft.manualRegex === null &&
+    [draft.baseItems, draft.selectedStats, draft.customIncludes, draft.customExcludes].every((v) => v.length === 0);
+  return isEmpty ? { ...draft, target: defaultTarget } : draft;
+}
+
+/** Starts a wiki draft without a search on the plugin's configured default category. */
+function seedWikiDraft(
+  draft: WikiSearchDraftState,
+  defaultCategory: WikiSearchDraftState['category'],
+): WikiSearchDraftState {
+  return draft.query.trim() ? draft : { ...draft, category: defaultCategory };
+}
+
 /**
  * Shape of the renderer's single Zustand store: state hydrated from Main over IPC plus the
  * actions components call. Plugin components read it with selectors, e.g.
@@ -233,8 +251,11 @@ export interface ToolkitState {
   pobItemDelta: PobItemDeltaResult | null;
   /** Recent `Client.txt` level-up pulse surfaced on the Next Passive Nodes HUD. */
   pobLevelUpPulse: { level: number; className: string; atMs: number } | null;
-  /** Optional passive node comparison overlay injected from the Build Migration Guide. */
-  pobTreeCompareOverride: { label: string; nodes: number[] } | null;
+  /**
+   * Optional passive node comparison injected from the Build Migration Guide: `nodes` is the
+   * baseline and `specIndex` the stage of the active build it is compared with.
+   */
+  pobTreeCompareOverride: { label: string; nodes: number[]; specIndex: number } | null;
   /** `true` while a PoB build mutation or calculation IPC call is in flight. */
   pobBusy: boolean;
   /** Cached public/imported stash items. */
@@ -303,16 +324,22 @@ export interface ToolkitState {
   /** PoB slice: opens or closes the PoB passive tree overlay (loading the tree graph on open). */
   setPobTreeOverlayOpen: (open: boolean) => void;
   /** Sets or clears a custom comparison node set rendered as a diff on the passive tree overlay. */
-  setPobTreeCompareOverride: (override: { label: string; nodes: number[] } | null) => void;
+  setPobTreeCompareOverride: (override: ToolkitState['pobTreeCompareOverride']) => void;
   /** Dismisses the currently displayed PoB clipboard Item Upgrade Delta Card. */
   dismissPobItemDelta: () => void;
   /** Clears the active level-up pulse badge on the Next Passive Nodes HUD. */
   clearPobLevelUpPulse: () => void;
   /** Loads the upstream PoE 2 passive skill tree graph (cached in Main SQLite). */
   pobLoadTreeGraph: (treeVersion?: string) => Promise<PobTreeGraph | null>;
-  /** Creates a new blank PoB 2 build and activates it. */
-  pobCreateBuild: (params?: PobCreateBuildRequest) => Promise<void>;
-  /** Saves and optionally recalculates a modified PoB 2 build document. */
+  /**
+   * Creates a new blank PoB 2 build and shows it, unless `activate` is `false`. Returns `true` on
+   * success.
+   */
+  pobCreateBuild: (params?: PobCreateBuildRequest) => Promise<boolean>;
+  /**
+   * Saves and optionally recalculates a modified PoB 2 build document. The edit is applied to the
+   * local active build first, so base `doc` on the current `pobActiveBuild` of the store.
+   */
   pobSaveBuild: (
     doc: PobBuildDocument,
     options?: { setActive?: boolean; recalculate?: boolean },
@@ -352,13 +379,16 @@ export interface ToolkitState {
   pobEquipItem: (params: PobEquipItemRequest) => Promise<boolean>;
   /** Equips the currently copied in-game clipboard item into the active build. */
   pobEquipClipboardItem: (slot?: string) => Promise<void>;
-  /** Updates passive tree allocations, planned progression queue, or character metadata. */
-  pobUpdatePassives: (params: PobUpdatePassivesRequest) => Promise<void>;
+  /**
+   * Updates passive tree allocations, planned progression queue, or character metadata. Returns
+   * `true` on success.
+   */
+  pobUpdatePassives: (params: PobUpdatePassivesRequest) => Promise<boolean>;
   /**
    * Applies an incremental passive tree edit: optimistically to the local active build, then in
    * Main against the latest saved build (rapid edits compose; none are lost).
    */
-  pobEditPassiveTree: (buildId: string, edit: PobPassiveTreeEdit) => Promise<void>;
+  pobEditPassiveTree: (buildId: string, edit: PobPassiveTreeEdit) => Promise<boolean>;
   /** Checks GitHub Releases for a newer upstream `PathOfBuilding-PoE2` runtime. */
   pobCheckRuntimeUpdate: () => Promise<void>;
   /** Downloads, smoke-tests, and activates the latest upstream `PathOfBuilding-PoE2` runtime. */
@@ -369,10 +399,38 @@ export interface ToolkitState {
   showToast: (message: string, tone?: 'info' | 'success' | 'warn') => void;
 }
 
-/** Monotonic counter of `pob:updatePassives` requests; only the newest response is applied. */
-let pobTreeEditSeq = 0;
-/** Number of `pob:updatePassives` requests awaiting a response. */
-let pobTreeEditsInFlight = 0;
+/** Monotonic counter of build edit requests; only the newest response replaces the document. */
+let pobEditSeq = 0;
+/** Number of build edit requests awaiting a response. */
+let pobEditsInFlight = 0;
+
+/** Applies a build edit response unless a newer edit or a build switch has made it stale. */
+function applyPobEdit(state: ToolkitState, res: PobBuildMutationResult, seq: number): Partial<ToolkitState> {
+  const newest = seq === pobEditSeq;
+  const onScreen = state.pobActiveBuild?.id === res.doc.id;
+  return {
+    ...(newest ? { pobBuilds: res.builds } : {}),
+    ...(newest && onScreen ? { pobActiveBuild: res.doc } : {}),
+    // A pending summary is the previous one; the fresh one arrives via onPobActiveBuildChanged.
+    // Main calculates in order, so an older edit's summary still improves on the one shown.
+    ...(onScreen && !res.summaryPending && (newest || res.summary) ? { pobActiveSummary: res.summary } : {}),
+  };
+}
+
+/** After a failed edit, reloads the build from Main if it is still the one on screen. */
+async function resyncPobBuild(seq: number, buildId: string | undefined): Promise<void> {
+  const active = await window.poetoolkit.pobGetActiveBuild().catch(() => null);
+  const shown = useToolkitStore.getState().pobActiveBuild;
+  if (
+    seq === pobEditSeq &&
+    active &&
+    (!buildId || active.doc.id === buildId) &&
+    (!shown || shown.id === active.doc.id)
+  ) {
+    useToolkitStore.setState({ pobActiveBuild: active.doc, pobActiveSummary: active.summary });
+  }
+}
+
 // StrictMode can call initialize again before the first IPC response arrives.
 function shareStartup(start: () => Promise<void>): () => Promise<void> {
   let pending: Promise<void> | undefined;
@@ -583,8 +641,14 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       dbStats: initial.dbStats,
       debugLoggingEnabled: initial.debugLoggingEnabled,
       debugLogPath: initial.debugLogPath,
-      regexDraft: mergePersistedRegexDraft(initial.persistedDrafts?.regexDraft),
-      wikiSearchDraft: mergePersistedWikiDraft(initial.persistedDrafts?.wikiSearchDraft),
+      regexDraft: seedRegexDraft(
+        mergePersistedRegexDraft(initial.persistedDrafts?.regexDraft),
+        selectPluginConfig(initial.plugins, REGEX_SEARCH_PLUGIN).defaultTarget,
+      ),
+      wikiSearchDraft: seedWikiDraft(
+        mergePersistedWikiDraft(initial.persistedDrafts?.wikiSearchDraft),
+        selectPluginConfig(initial.plugins, WIKI_LOOKUP_PLUGIN).defaultCategory,
+      ),
       parsedItemResult: defaultParsed,
     });
     logUiAction('renderer:initialized', {
@@ -674,10 +738,10 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
 
     api.onPobActiveBuildChanged((payload) => {
       set((state) => {
-        // While tree edits are in flight the local (optimistic) doc is newer than this broadcast;
+        // While edits are in flight the local (optimistic) doc is newer than this broadcast;
         // keep it and take only the summary and build list.
         const keepLocalDoc =
-          pobTreeEditsInFlight > 0 && state.pobActiveBuild?.id === payload.build?.id;
+          pobEditsInFlight > 0 && state.pobActiveBuild?.id === payload.build?.id;
         return {
           pobActiveBuild: keepLocalDoc ? state.pobActiveBuild : payload.build,
           pobActiveSummary: payload.summary,
@@ -1095,33 +1159,38 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
     try {
       const res = await window.poetoolkit.pobCreateBuild(params);
       set({
-        pobActiveBuild: res.doc,
-        pobActiveSummary: res.summary,
         pobBuilds: res.builds,
+        ...(params?.activate !== false ? { pobActiveBuild: res.doc, pobActiveSummary: res.summary } : {}),
       });
       get().showToast(`Created build "${res.doc.name}"`, 'success');
+      return true;
     } catch (err) {
       get().showToast(err instanceof Error ? err.message : 'Failed to create build.', 'warn');
+      return false;
     } finally {
       set({ pobBusy: false });
     }
   },
 
   pobSaveBuild: async (doc, options) => {
-    set({ pobBusy: true });
+    const seq = ++pobEditSeq;
+    pobEditsInFlight++;
+    // Optimistic: an edit made before Main answers builds on this one instead of dropping it.
+    set((state) => ({
+      pobBusy: true,
+      pobActiveBuild: state.pobActiveBuild?.id === doc.id ? doc : state.pobActiveBuild,
+    }));
     try {
       const res = await window.poetoolkit.pobSaveBuild(doc, options);
-      set({
-        pobActiveBuild: res.doc,
-        pobActiveSummary: res.summary,
-        pobBuilds: res.builds,
-      });
+      set((state) => applyPobEdit(state, res, seq));
       if (res.warnings?.length) {
         get().showToast(res.warnings[0], 'warn');
       }
     } catch (err) {
       get().showToast(err instanceof Error ? err.message : 'Failed to save build.', 'warn');
+      await resyncPobBuild(seq, doc.id);
     } finally {
+      pobEditsInFlight--;
       set({ pobBusy: false });
     }
   },
@@ -1361,36 +1430,33 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   },
 
   pobEquipItem: async (params) => {
+    const seq = ++pobEditSeq;
+    pobEditsInFlight++;
     set({ pobBusy: true });
     try {
       const res = await window.poetoolkit.pobEquipItem(params);
-      set({
-        pobActiveBuild: res.doc,
-        pobActiveSummary: res.summary,
-        pobBuilds: res.builds,
-      });
+      set((state) => applyPobEdit(state, res, seq));
       get().showToast(`Equipped item to ${params.slot}`, 'success');
       return true;
     } catch (err) {
       get().showToast(err instanceof Error ? err.message : 'Failed to equip item.', 'warn');
       return false;
     } finally {
+      pobEditsInFlight--;
       set({ pobBusy: false });
     }
   },
 
   pobEquipClipboardItem: async (slot) => {
+    const seq = ++pobEditSeq;
+    pobEditsInFlight++;
     set({ pobBusy: true });
     try {
       const res = await window.poetoolkit.pobEquipClipboardItem({
         buildId: get().pobActiveBuild?.id,
         slot,
       });
-      set({
-        pobActiveBuild: res.doc,
-        pobActiveSummary: res.summary,
-        pobBuilds: res.builds,
-      });
+      set((state) => applyPobEdit(state, res, seq));
       get().showToast(
         slot ? `Equipped clipboard item into ${slot}` : 'Equipped clipboard item into build',
         'success',
@@ -1398,39 +1464,24 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
     } catch (err) {
       get().showToast(err instanceof Error ? err.message : 'Unable to equip clipboard item.', 'warn');
     } finally {
+      pobEditsInFlight--;
       set({ pobBusy: false });
     }
   },
 
   pobUpdatePassives: async (params) => {
-    const seq = ++pobTreeEditSeq;
-    pobTreeEditsInFlight++;
+    const seq = ++pobEditSeq;
+    pobEditsInFlight++;
     try {
       const res = await window.poetoolkit.pobUpdatePassives(params);
-      // Only the newest response is authoritative; older ones would undo optimistic edits.
-      if (seq === pobTreeEditSeq) {
-        set((state) => ({
-          pobActiveBuild:
-            !state.pobActiveBuild || state.pobActiveBuild.id === res.doc.id ? res.doc : state.pobActiveBuild,
-          // A pending summary is the previous one; the fresh one arrives via onPobActiveBuildChanged.
-          pobActiveSummary: res.summaryPending ? state.pobActiveSummary : res.summary,
-          pobBuilds: res.builds,
-        }));
-      }
+      set((state) => applyPobEdit(state, res, seq));
+      return true;
     } catch (err) {
       get().showToast(err instanceof Error ? err.message : 'Failed to update passives.', 'warn');
-      // Resync with Main only if the user is still viewing the same build.
-      const active = await window.poetoolkit.pobGetActiveBuild().catch(() => null);
-      if (
-        seq === pobTreeEditSeq &&
-        active &&
-        (!params.buildId || active.doc.id === params.buildId) &&
-        (!get().pobActiveBuild || get().pobActiveBuild?.id === active.doc.id)
-      ) {
-        set({ pobActiveBuild: active.doc, pobActiveSummary: active.summary });
-      }
+      await resyncPobBuild(seq, params.buildId);
+      return false;
     } finally {
-      pobTreeEditsInFlight--;
+      pobEditsInFlight--;
     }
   },
 

@@ -20,6 +20,14 @@ describe('hostile build and item text', () => {
     expect(() => parsePobXml(wrap('<a/>'.repeat(260_000)))).toThrow('too many');
   });
 
+  it('rejects oversized config and override blocks', () => {
+    const block = `<CustomModifierBlock>${'a'.repeat(1_000_001)}</CustomModifierBlock>`;
+    expect(() => parsePobXml(wrap(`<Config>${block}</Config>`))).toThrow();
+    expect(() => parsePobXml(wrap(`<Config>${'<Placeholder/>'.repeat(501)}</Config>`))).toThrow();
+    const variant = '<VariantOverride/>'.repeat(2_001);
+    expect(() => parsePobXml(wrap(`<Tree><Spec><Overrides>${variant}</Overrides></Spec></Tree>`))).toThrow();
+  });
+
   it('parses a very long attribute name quickly', () => {
     const xml = wrap(`<Items ${'a'.repeat(300_000)}/>`);
     expect(timed(() => parsePobXml(xml))).toBeLessThan(1_000);
@@ -36,6 +44,10 @@ describe('hostile build and item text', () => {
     ['digits', '1'.repeat(31_000)],
     ['many shorter runs', `${' '.repeat(900)}x\n`.repeat(34)],
     ['many shorter digit runs', `${'1'.repeat(900)}\n`.repeat(34)],
+    ['roll ranges', `1(${'1'.repeat(890)}\n`.repeat(34)],
+    ['requirements', `Requires: ${'1'.repeat(890)}\n`.repeat(34)],
+    ['modifier header words', `{ ${'a '.repeat(440)}\n`.repeat(34)],
+    ['modifier header dashes', `{ Modifier${' -'.repeat(440)}\n`.repeat(34)],
   ])('parses item text with long runs of %s quickly', (_name, run) => {
     const text = `Item Class: Rings\nRarity: Rare\nFoo\nGold Ring\n--------\nItem Level: 80\n--------\na${run}x\n+50 to maximum Life`;
     const ms = timed(() => {

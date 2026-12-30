@@ -160,7 +160,7 @@ function Routes() {
               </div>;
             })}
             {open && <label className="text-xs">HUD position
-              <select className="ml-2 rounded bg-zinc-800 p-1" value={progress.positions[card.id]?.join(',') ?? ''}
+              <select className="ml-2 rounded bg-zinc-800 p-1" value={Object.hasOwn(progress.positions, card.id) ? progress.positions[card.id].join(',') : ''}
                 onChange={e => {
                   const [x, y] = e.target.value.split(',').map(Number);
                   void run({ action: 'move', id, revision, card: card.id, x, y });

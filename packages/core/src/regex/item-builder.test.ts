@@ -10,6 +10,32 @@ import {
 } from './item-builder.js';
 
 describe('Item & Stat Regex Builder', () => {
+  it('matches official base names that contain regex characters', () => {
+    for (const name of ['Waystone (Tier 15)', 'Uncut Skill Gem (Level 19)']) {
+      const { regex } = compileItemSearchRegex({ baseItems: [name], selectedStats: [] });
+      expect(testPoE2RegexMatch(regex, `Rarity: Normal\n${name}`).matched).toBe(true);
+      expect(regex.length).toBe(name.length + 2);
+      expect(testPoE2RegexMatch(`"${searchPoE2BaseItems(name, [name])[0].pattern}"`, name).matched).toBe(true);
+    }
+    // Catalog patterns keep their intended alternation
+    expect(compileItemSearchRegex({ baseItems: ['Any Boots'], selectedStats: [] }).regex).toContain('boots|greaves');
+  });
+
+  it('keeps broad slot filters to their own slot', () => {
+    const matches = (slot: string, text: string) =>
+      testPoE2RegexMatch(compileItemSearchRegex({ baseItems: [slot], selectedStats: [] }).regex, text).matched;
+    const cases: Array<[slot: string, own: string[], other: string]> = [
+      ['Any Bow', ['Dualstring Bow', 'Expert Shortbow'], 'Bombard Crossbow'],
+      ['Any Staff', ['Gelid Staff'], 'Gothic Quarterstaff'],
+      ['Any Ring', ['Breach Ring'], 'Dualstring Bow'],
+      ['Any Body Armour', ['Vagabond Armour', 'Raider Plate'], 'Ringmail Gauntlets\nArmour: 40'],
+    ];
+    for (const [slot, own, other] of cases) {
+      for (const base of own) expect(matches(slot, `Rarity: Normal\n${base}`), base).toBe(true);
+      expect(matches(slot, `Rarity: Normal\n${other}`), other).toBe(false);
+    }
+  });
+
   it('infers item slots across all PoE 2 base categories and searches curated + official bases', () => {
     expect(inferSlotFromBaseName('Rattling Sceptre')).toBe('sceptre');
     expect(inferSlotFromBaseName('Expert Lizardscale Boots')).toBe('boots');
@@ -106,6 +132,14 @@ Spirit: 100
         'Rarity: Magic\nExpert Lizardscale Boots\n15% increased Movement Speed',
       ).matched,
     ).toBe(false);
+
+    // Energy shield totals reach four digits
+    const esRes = compileItemSearchRegex({
+      baseItems: [],
+      selectedStats: [{ statId: 'stat-max-es', minValue: 250, intent: 'include' }],
+    });
+    expect(testPoE2RegexMatch(esRes.regex, 'Energy Shield: 1200').matched).toBe(true);
+    expect(testPoE2RegexMatch(esRes.regex, 'Energy Shield: 249').matched).toBe(false);
 
     // Warning and overflow states
     expect(
