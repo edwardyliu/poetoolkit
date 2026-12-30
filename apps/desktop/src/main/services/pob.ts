@@ -95,6 +95,8 @@ const POB_TREE_GRAPH_FORMAT = 4;
 const POB_PLANNER_CATALOG_FORMAT = 1;
 const POB_AUTO_SYNC_DEBOUNCE_MS = 800;
 const CLIPBOARD_POLL_MS = 250;
+/** Boots in a row that must time out before a runtime counts as broken instead of slow. */
+const MAX_BOOT_TIMEOUTS = 3;
 
 const NODE_ZLIB_CODEC: PobZlibCodec = {
   deflate: (data: Uint8Array) => new Uint8Array(zlib.deflateSync(Buffer.from(data))),
@@ -162,6 +164,8 @@ export class PobService {
   private autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
   /** Build ID currently queued for debounced `.build` auto-sync. */
   private autoSyncBuildId: string | null = null;
+  /** Boots in a row that timed out; `lastError` tells callers sharing one boot from a new one. */
+  private bootTimeouts: { version: string; count: number; lastError: unknown } | null = null;
 
   constructor(
     private readonly userDataDir: string,
@@ -209,7 +213,10 @@ export class PobService {
     const needsStart =
       this.engine.getWorkerState() !== 'ready' ||
       (loadedVersion !== undefined && loadedVersion !== active.version);
-    if (!needsStart) return active;
+    if (!needsStart) {
+      this.bootTimeouts = null;
+      return active;
+    }
     try {
       await this.startWorker(active);
       return active;
@@ -231,11 +238,21 @@ export class PobService {
     });
     this.callbacks.onRuntimeStatus(this.updater.getStatus());
     await this.engine.ensureStarted(runtime.installPath, runtime.version);
+    this.bootTimeouts = null;
     this.callbacks.onRuntimeStatus(this.updater.getStatus());
     this.callbacks.log?.('info', 'POB', 'worker:ready', {
       version: runtime.version,
       treeVersion: runtime.treeVersion,
     });
+  }
+
+  /** Counts a boot timeout and returns how many happened in a row for this runtime. */
+  private countBootTimeout(version: string, err: unknown): number {
+    const previous = this.bootTimeouts?.version === version ? this.bootTimeouts : null;
+    if (previous && previous.lastError === err) return previous.count;
+    const count = (previous?.count ?? 0) + 1;
+    this.bootTimeouts = { version, count, lastError: err };
+    return count;
   }
 
   private async fallBackAfterBootFailure(
@@ -244,6 +261,10 @@ export class PobService {
   ): Promise<PobRuntimeVersionRecord | null> {
     if (this.disposed || !this.isPluginEnabled()) return null;
     if (isPobEngineError(err, 'DISPOSED') || isPobEngineError(err, 'NOT_RUNNING')) return null;
+    // One slow boot (busy disk or CPU) says nothing about the runtime: the next call tries it again.
+    if (isPobEngineError(err, 'TIMEOUT') && this.countBootTimeout(failed.version, err) < MAX_BOOT_TIMEOUTS) {
+      return null;
+    }
     const message = err instanceof Error ? err.message : String(err);
     // Environment problems (WASM binary missing or modified) would fail for every runtime.
     if (/Lua WASM|rainsi-lua|lua-5\.2\.4\.wasm/i.test(message)) return null;
