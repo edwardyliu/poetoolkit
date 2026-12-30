@@ -77,6 +77,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Importing an in-game `.build` file that lists several items for one slot equips the highest-level one.
 - Build sync and league detection find the game's folder when Windows Documents was moved, for example by OneDrive.
 - A chosen browser that fails to start is reported instead of causing an unexpected error.
+- The app opens without waiting for Trade2 data to download, and a league change found during startup is no longer missed.
+- Regex search: clicking a preset in the town Quick Bar while editing another one no longer lets **Update** overwrite the edited preset, and the message names the window the search was really sent to.
+- The town Quick Bar and the Next Passive Nodes HUD stay hidden after you hide them, until you change zone or level up.
+- PoB panel: deleting a build asks first, and restoring a snapshot saves your current build as a snapshot before replacing it.
+- PoB panel: removing a skill group keeps your main skill, and clearing gear or marking a passive no longer reports success when it failed.
+- PoB panel: switching builds quickly always shows the last one you picked, and the migration guide no longer keeps an ascendancy of another class.
+- Zooming the passive tree no longer scrolls the panel around it, and screen readers announce the tree by name.
+- Price check: changing the league clears the old listings and updates the links and estimate, and automatic search runs once per captured item instead of each time the overlay opens.
+- Running from source: `npm run dev` works right after `npm install`.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
