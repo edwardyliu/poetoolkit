@@ -45,14 +45,15 @@ it('closes the overlay on a click that starts on the backdrop, not on a drag tha
     plugins: createDefaultPluginRegistry().listSnapshots().map((p) => ({ ...p, enabled: false })),
     overlayStatus: { ...store.getState().overlayStatus, gameAttached: true, mode: 'interactive' },
   });
-  const root = mount(<App />).all()[0]!.props as Record<string, (event: unknown) => void>;
+  const root = mount(<App />).all().find((node) => String(node.props.className).includes('bg-transparent'))!
+    .props as Record<string, (event: unknown) => void>;
   const backdrop = {};
 
-  root.onPointerDownCapture!({ target: {}, currentTarget: backdrop });
+  root.onPointerDownCapture?.({ target: {}, currentTarget: backdrop });
   root.onClick!({});
   expect(dismissOverlayToGame).not.toHaveBeenCalled();
 
-  root.onPointerDownCapture!({ target: backdrop, currentTarget: backdrop });
+  root.onPointerDownCapture?.({ target: backdrop, currentTarget: backdrop });
   root.onClick!({});
   expect(dismissOverlayToGame).toHaveBeenCalledTimes(1);
 });
