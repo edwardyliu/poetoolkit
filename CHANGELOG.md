@@ -83,6 +83,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Network paths for `Client.txt` and the `BuildPlanner` folder must now be chosen with **Browse**. Paths you saved earlier keep working.
 - Opening another player's profile in the sign-in window no longer saves that player as your account.
 - Price check opens within about a second of reading the item, even when pathofexile.com is slow to answer.
+- Debug logs no longer show the full file path when a file action you started fails.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
