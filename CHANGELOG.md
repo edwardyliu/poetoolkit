@@ -105,6 +105,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Codex: campaign rewards no longer mention the removed Cruel difficulty, and the Valley of the Titans reward is up to date.
 - Price check: a search that finds nothing says so, instead of looking as if it never ran.
 - Price check: the suggested minimum for a negative modifier no longer leaves out the item's own roll.
+- PoB panel: build notes are saved when a hotkey opens another panel while you are typing.
+- Passive tree: releasing a mouse press that began outside the tree no longer allocates or refunds passives.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
