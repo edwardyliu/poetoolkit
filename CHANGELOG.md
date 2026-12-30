@@ -109,6 +109,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PoB builds: Magic and Normal items no longer show a property such as `Armour: 100` as their base type. Import a saved build again to correct it.
 - PoB gear view and migration guide: Uniques imported from an in-game `.build` file show their current modifiers instead of an old version's.
 - Switching league twice in quick succession no longer leaves the prices of the league you switched away from.
+- Regex search: **Any Shield / Buckler** no longer highlights every item with Energy Shield, and **Any Body Armour** no longer highlights Armour modifiers on other items. Presets saved earlier keep their old expression until saved again.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
