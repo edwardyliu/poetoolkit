@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The browser demo builds from apps/desktop/demo, outside this tree, so name the source explicitly. */
+@source "../";
 
 @theme {
   --color-obsidian-950: #090a0e;
