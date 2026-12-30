@@ -114,7 +114,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PoB gear view and migration guide: Uniques imported from an in-game `.build` file show their current modifiers instead of an old version's.
 - Switching league twice in quick succession no longer leaves the prices of the league you switched away from.
 - Regex search: **Any Shield / Buckler** no longer highlights every item with Energy Shield, and **Any Body Armour** no longer highlights Armour modifiers on other items. Presets saved earlier keep their old expression until saved again.
-- Price check: open affix slots are counted correctly for Rare jewels, and corrupted or mirrored items show none.
+- Price check: open affix slots are counted correctly for Rare jewels, and corrupted, mirrored or sanctified items show none.
 - Price check: a search that finds nothing says so, instead of looking as if it never ran.
 - Price check: the suggested minimum for a negative modifier no longer leaves out the item's own roll.
 - PoB panel: build notes are saved when a hotkey opens another panel while you are typing.
@@ -140,6 +140,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Regex search: the setting that clears the Stash Rail arrows now says that any zone change clears them.
 - README: hotkeys are described correctly. They work in every program, not only in the game, and can be changed.
 - Plugin guide: the tutorial plugin keeps timing zones while you play, and its number setting can be typed into.
+- Price check and PoB gear view: `Twice Corrupted` items count as corrupted, so they are compared with other corrupted items, and `Twice Corrupted` and `Sanctified` are no longer listed as modifiers.
+- PoB gear view: flavour text of a newly equipped Unique is no longer listed as modifiers. Equip an item again to correct it.
+- Importing an in-game `.build` file without an ascendancy warns when its class is unclear, for example Shadow or Monk, instead of silently picking one.
+- Linux: build sync, league detection and account detection use the game's folder inside Steam's Proton prefix. Builds synced earlier went to a folder that the game never reads, so sync them again.
+- Prices and wiki searches no longer wait forever when poe.ninja or the wiki stops answering. Price categories that were not reached keep their last known prices.
+- Regex search: a syntax error in a later search term is shown, instead of reporting no matches.
+- Imported stash files: items marked as corrupted are found by searches for corrupted items.
+- Price check: prices shown while poe.ninja is unreachable are called bundled reference prices instead of live ones.
+- Plugins: a plugin that fails while being stopped at shutdown can still release its resources.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
