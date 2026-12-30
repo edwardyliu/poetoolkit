@@ -51,6 +51,9 @@ export function saveAndEmitDetectedAccount(
   return next;
 }
 
+/** How long account detection waits for `/my-account`, response body included. */
+const MY_ACCOUNT_TIMEOUT_MS = 10_000;
+
 /**
  * Attempts non-interactive PoE 2 account-name detection from:
  *
@@ -81,6 +84,7 @@ export async function detectPoeAccountSilent(ctx: MainContext): Promise<AccountD
         Accept: 'text/html',
         'User-Agent': POETOOLKIT_USER_AGENT,
       },
+      signal: AbortSignal.timeout(MY_ACCOUNT_TIMEOUT_MS),
     });
     const fromUrl = parseAccountNameFromPoeProfileUrl(res.url);
     if (fromUrl) {
@@ -104,7 +108,7 @@ export async function detectPoeAccountSilent(ctx: MainContext): Promise<AccountD
       }
     }
   } catch {
-    // Offline or Cloudflare challenge -> user can sign in via visible window
+    // Offline, timed out, or Cloudflare challenge -> user can sign in via visible window
   }
 
   return {
@@ -119,6 +123,23 @@ const POE_ORIGIN = 'https://www.pathofexile.com';
 /** Whether a URL is GGG's `/my-account` page, which redirects to the signed-in user's own profile. */
 function isMyAccountUrl(url: string): boolean {
   return URL.canParse(url) && new URL(url).origin === POE_ORIGIN && /^\/my-account\/?$/.test(new URL(url).pathname);
+}
+
+/**
+ * Starts the title of a window without an address bar with the host of the page it shows, and does
+ * the same for every window that page opens. A URL without a host, such as `about:blank`, is shown
+ * whole.
+ */
+function keepSiteInTitle(win: BrowserWindow, title: string): void {
+  const showSite = (url: string) => win.setTitle(`${(URL.canParse(url) && new URL(url).host) || url} - ${title}`);
+  // Otherwise the page's own title would replace the site.
+  win.on('page-title-updated', (ev) => ev.preventDefault());
+  win.webContents.on('did-navigate', (_ev, url) => showSite(url));
+  win.webContents.on('did-create-window', (child) => {
+    keepSiteInTitle(child, title);
+    // Until its first page loads, the window is empty and the page that opened it can write to it.
+    child.setTitle(`about:blank - ${title}`);
+  });
 }
 
 /** Options for {@link openPoeAuthWindow}. */
@@ -136,7 +157,7 @@ export interface PoeAuthWindowOptions {
  * captures the signed-in `AccountName#1234` once login finishes. No anti-bot bypassing. A profile
  * page counts only when `/my-account` redirected to it: any other may be another player's. If the
  * page cannot be loaded (for example offline), the window is closed and a toast says so. The window
- * has no address bar, so its title starts with the current host.
+ * has no address bar, so its title starts with the current host, as do those of its pop-ups.
  *
  * @param ctx - Host context.
  * @param options - Page, title, and auto-close behaviour.
@@ -196,13 +217,8 @@ export async function openPoeAuthWindow(
   authWin.webContents.on('did-redirect-navigation', ({ url, isMainFrame }) => {
     if (isMainFrame) viaMyAccount ||= isMyAccountUrl(url);
   });
-  // Otherwise the page's own title would replace the host.
-  authWin.on('page-title-updated', (ev) => ev.preventDefault());
-  authWin.webContents.on('did-navigate', (_ev, url) => {
-    const host = URL.canParse(url) ? new URL(url).host : '';
-    authWin.setTitle(host ? `${host} - ${options.title}` : options.title);
-    void inspectAuthWindow();
-  });
+  keepSiteInTitle(authWin, options.title);
+  authWin.webContents.on('did-navigate', () => void inspectAuthWindow());
   authWin.webContents.on('did-finish-load', () => void inspectAuthWindow());
 
   try {

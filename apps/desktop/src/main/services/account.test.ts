@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { BrowserWindow, resetElectronMock } from '../testing/electron-mock.js';
+import { BrowserWindow, net, resetElectronMock } from '../testing/electron-mock.js';
 import { createTestContext, type TestContext } from '../testing/fake-context.js';
-import { openPoeAuthWindow } from './account.js';
+import { detectPoeAccountSilent, openPoeAuthWindow } from './account.js';
 
 vi.mock('electron', () => import('../testing/electron-mock.js'));
 
@@ -13,6 +13,15 @@ beforeEach(async () => {
   t = await createTestContext();
 });
 afterEach(() => t.cleanup());
+
+it('stops waiting for an account page that never answers', async () => {
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => AbortSignal.abort());
+  net.fetch.mockImplementationOnce(
+    (_url, init) => new Promise((_resolve, reject) => init.signal?.aborted && reject(init.signal.reason)),
+  );
+  expect(await detectPoeAccountSilent(t.ctx)).toMatchObject({ accountName: null, source: 'login-required' });
+  timeout.mockRestore();
+});
 
 it('closes the sign-in window and shows a toast when the page cannot load', async () => {
   BrowserWindow.loadURL.mockRejectedValueOnce(Object.assign(new Error('offline'), { code: 'ERR_INTERNET_DISCONNECTED' }));
@@ -75,6 +84,22 @@ it('shows the current host in the window title', async () => {
   expect(win.setTitle).toHaveBeenLastCalledWith('www.pathofexile.com - Sign in');
   await visit('https://example.org/login');
   expect(win.setTitle).toHaveBeenLastCalledWith('example.org - Sign in');
+});
+
+it('shows the site in the title of every window opened from the sign-in window', async () => {
+  await openPoeAuthWindow(t.ctx, options);
+  let opener = BrowserWindow.created[0];
+  for (let depth = 0; depth < 2; depth++) {
+    const popup = new BrowserWindow();
+    opener.webContents.listeners.get('did-create-window')!(popup, { url: 'https://www.pathofexile.com/login' });
+    expect(popup.setTitle).toHaveBeenLastCalledWith('about:blank - Sign in');
+    const preventDefault = vi.fn();
+    popup.listeners.get('page-title-updated')!({ preventDefault }, 'www.pathofexile.com - Sign in');
+    expect(preventDefault).toHaveBeenCalled();
+    popup.webContents.listeners.get('did-navigate')!({}, 'https://example.org/login');
+    expect(popup.setTitle).toHaveBeenLastCalledWith('example.org - Sign in');
+    opener = popup;
+  }
 });
 
 it('reads the name on other pages only from the signed-in status element', async () => {
