@@ -58,8 +58,8 @@ export class DesktopUpdateManager {
   private state: UpdateState;
   private activeDownload: Promise<UpdateState> | null = null;
   private activeInstall: Promise<{ ok: boolean; error?: string }> | null = null;
-  /** The installer that passed verification and the repository it came from, kept apart from the broadcast state. */
-  private verifiedInstaller: { path: string; sha256: string; repo: string } | null = null;
+  /** The installer that passed verification, the repository it came from and the state shown for it. */
+  private verifiedInstaller: { path: string; sha256: string; repo: string; ready: UpdateState } | null = null;
 
   constructor(
     private readonly userDataDir: string,
@@ -88,6 +88,7 @@ export class DesktopUpdateManager {
   /**
    * Checks GitHub for a newer release. During a download this returns the download's state
    * unchanged, so a check can never replace the checksum the file is about to be compared with.
+   * A verified installer stays ready unless the repository now offers something else.
    * A copy that cannot be updated in place gets no asset, so the UI offers the release page instead.
    */
   async checkForUpdates(): Promise<UpdateState> {
@@ -110,6 +111,16 @@ export class DesktopUpdateManager {
       arch: process.arch,
     });
     if (this.activeDownload) return this.state;
+    const installer = this.verifiedInstaller;
+    if (
+      installer?.repo === githubRepo &&
+      fs.existsSync(installer.path) &&
+      (result.status === 'error' ||
+        (result.latestVersion === installer.ready.latestVersion &&
+          (result.expectedSha256 ?? installer.sha256).toLowerCase() === installer.sha256))
+    ) {
+      return this.setState(installer.ready);
+    }
     if (result.status === 'update-available' && !canUpdateInPlace()) {
       const { assetName: _name, assetUrl: _url, assetSizeBytes: _size, expectedSha256: _sha, ...manual } = result;
       return this.setState(manual);
@@ -185,14 +196,15 @@ export class DesktopUpdateManager {
         fs.chmodSync(destPath, 0o755);
       }
 
-      this.verifiedInstaller = { path: destPath, sha256: actualSha, repo: githubRepo };
-      return this.setState({
+      const ready: UpdateState = {
         ...this.state,
         status: 'ready-to-install',
         downloadPercent: 100,
         downloadedPath: destPath,
         detail: `Verified ${safeName} — ready to install & restart.`,
-      });
+      };
+      this.verifiedInstaller = { path: destPath, sha256: actualSha, repo: githubRepo, ready };
+      return this.setState(ready);
     } catch (err) {
       try {
         fs.rmSync(tmpPath, { force: true });

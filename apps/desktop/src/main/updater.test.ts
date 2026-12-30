@@ -210,6 +210,35 @@ describe('DesktopUpdateManager download', () => {
   });
 });
 
+describe('DesktopUpdateManager check after a download', () => {
+  it.each([
+    ['finds the same release', () => {}],
+    ['cannot read the checksum file', () => (checksum = null)],
+    ['fails', () => (releaseStatus = 403)],
+  ])('keeps the ready installer when the check %s', async (_name, setup) => {
+    const updater = await readyManager();
+    setup();
+    expect((await updater.checkForUpdates()).status).toBe('ready-to-install');
+    expect((await updater.installAndRestart()).ok).toBe(true);
+  });
+
+  it('drops the ready installer when the release now has another file', async () => {
+    const updater = await readyManager();
+    checksum = `${'0'.repeat(64)}  ${ASSET}\n`;
+    expect((await updater.checkForUpdates()).status).toBe('update-available');
+    expect((await updater.installAndRestart()).ok).toBe(false);
+  });
+
+  it('drops the ready installer when another repository is chosen', async () => {
+    let repo = 'someone/fork';
+    const updater = manager(() => repo);
+    await updater.checkForUpdates();
+    await updater.downloadUpdate();
+    repo = OFFICIAL_REPO;
+    expect((await updater.checkForUpdates()).status).toBe('update-available');
+  });
+});
+
 describe('DesktopUpdateManager install', () => {
   it('starts the installer and then quits', async () => {
     const updater = await readyManager();

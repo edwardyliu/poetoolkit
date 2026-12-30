@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   compareSemver,
   GitHubReleaseUpdater,
@@ -249,5 +249,27 @@ describe('GitHubReleaseUpdater', () => {
 
     expect(state.status).toBe('update-available');
     expect(state.expectedSha256).toBeUndefined();
+  });
+
+  it('gives up when GitHub accepts the connection but never answers', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), 5);
+      return controller.signal;
+    });
+    const fetcher: FetchLike = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) return reject(new Error('no timeout set'));
+        signal.addEventListener('abort', () => reject(signal.reason));
+      });
+    const state = await new GitHubReleaseUpdater(fetcher).checkForUpdates({
+      currentVersion: '0.1.0',
+      githubRepo: 'example/poetoolkit',
+      platform: 'win32',
+    });
+    timeout.mockRestore();
+    expect(state.status).toBe('error');
+    expect(state.error).toContain('did not answer in time');
   });
 });

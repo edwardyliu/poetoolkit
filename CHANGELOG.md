@@ -42,6 +42,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 - macOS downloads have a valid local signature, so macOS no longer reports the app as damaged. They are not notarized: the first time, allow the app under System Settings, Privacy & Security.
 - Release builds stop when the bundled Path of Building runtime cannot start or calculate.
+- Checking for updates again keeps an installer that is already downloaded and verified, and a check that gets no answer stops after 20 seconds.
+- The daily Path of Building job stops when the files behind an already pinned release changed, instead of accepting them.
 - The app updater refuses an installer whose checksum is missing, keeps the checksum when an update check runs during a download, checks the file again before starting it, asks before installing from an unofficial repository, stays open when the installer cannot start, and restarts after a silent install.
 - Beta updates are ordered by number, so `beta.10` counts as newer than `beta.9`.
 - Linux packages build again; the executable is now named `poetoolkit`.

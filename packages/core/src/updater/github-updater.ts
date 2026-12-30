@@ -6,6 +6,9 @@
  */
 import type { FetchLike } from '../market/poe-ninja.js';
 
+/** How long one update request may take before the check gives up. */
+const CHECK_TIMEOUT_MS = 20_000;
+
 /** Stage of the auto-update flow shown in Settings and the HUD pill. */
 export type UpdateStatusKind =
   | 'idle'
@@ -203,6 +206,7 @@ export class GitHubReleaseUpdater {
           Accept: 'application/vnd.github+json',
           'User-Agent': `poetoolkit/${options.currentVersion}`,
         },
+        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
       });
 
       if (res.status === 404) {
@@ -260,6 +264,7 @@ export class GitHubReleaseUpdater {
         try {
           const sumRes = await this.fetcher(checksumAsset.browser_download_url, {
             headers: { 'User-Agent': `poetoolkit/${options.currentVersion}` },
+            signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
           });
           if (sumRes.ok) {
             const sums = parseSha256Sums(await sumRes.text());
@@ -286,12 +291,17 @@ export class GitHubReleaseUpdater {
         detail: `New release v${latestClean} is available.`,
       };
     } catch (err) {
+      const timedOut = err instanceof Error && err.name === 'TimeoutError';
       return {
         status: 'error',
         currentVersion: options.currentVersion,
         githubRepo: repo,
         checkedAtMs,
-        error: err instanceof Error ? err.message : 'Unable to reach GitHub Releases.',
+        error: timedOut
+          ? 'GitHub did not answer in time. Try again later.'
+          : err instanceof Error
+            ? err.message
+            : 'Unable to reach GitHub Releases.',
       };
     }
   }
