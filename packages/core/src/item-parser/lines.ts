@@ -153,6 +153,7 @@ export function isMetadataOnlySection(lines: string[]): boolean {
     first.startsWith('Right click ') ||
     first.startsWith('Shift click ') ||
     first.startsWith('Can be used ') ||
+    first.startsWith('Used automatically when ') ||
     CORRUPTED_LINE_RE.test(first) ||
     SANCTIFIED_LINE_RE.test(first) ||
     first === 'Mirrored' ||

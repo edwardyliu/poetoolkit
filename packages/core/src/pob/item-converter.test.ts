@@ -71,6 +71,24 @@ Note: ~price 2 divine`;
     }
   });
 
+  it('keeps the modifiers of a unique charm however often its text is cleaned', () => {
+    const charm = (sections: string[]) =>
+      [
+        'Item Class: Charms\nRarity: Unique\nThe Fall of the Axe\nSilver Charm',
+        'Lasts 3 Seconds\nConsumes 20 of 40 Charges on use\nCurrently has 40 Charges',
+        'Item Level: 80',
+        ...sections,
+      ].join('\n--------\n');
+    const mods = 'Grants Onslaught during effect';
+    const flavour = 'The first blow fells the giant.';
+    const usage = 'Used automatically when you are affected by a Slow. Can only hold charges while in belt.';
+    for (const rest of [[], [usage]]) {
+      const once = normalizeClipboardItemForPob(charm([mods, flavour, ...rest]));
+      expect(once).toBe(charm([mods, ...rest]));
+      expect(normalizeClipboardItemForPob(once)).toBe(once);
+    }
+  });
+
   it('infers candidate PoE 2 slots for gear and excludes non-equippable items', () => {
     expect(inferCandidatePobSlots({ itemClass: 'Bows', rarity: 'Rare' })).toEqual([
       'Weapon 1',

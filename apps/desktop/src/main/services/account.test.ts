@@ -91,6 +91,11 @@ it('shows the site in the title of every window opened from the sign-in window',
   let opener = BrowserWindow.created[0];
   for (let depth = 0; depth < 2; depth++) {
     const popup = new BrowserWindow();
+    // A page can ask for a pop-up without a title bar, which would hide the site.
+    expect(opener.webContents.setWindowOpenHandler.mock.lastCall![0]()).toEqual({
+      action: 'allow',
+      overrideBrowserWindowOptions: { frame: true, titleBarStyle: 'default', fullscreen: false, kiosk: false },
+    });
     opener.webContents.listeners.get('did-create-window')!(popup, { url: 'https://www.pathofexile.com/login' });
     expect(popup.setTitle).toHaveBeenLastCalledWith('about:blank - Sign in');
     const preventDefault = vi.fn();

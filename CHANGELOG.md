@@ -40,6 +40,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `ARCHITECTURE.md` and `docs/PLUGIN_API.md` moved into the docs site (`docs/guide/`); `AGENTS.md` rewritten as the agent map. The GitHub wiki is disabled in favor of the site.
 
 ### Fixed
+- PoB: a build that the Path of Building engine cannot load no longer breaks every later calculation until a restart, and a build it refuses shows an error instead of the numbers of the previous build.
+- PoB migration guide: a plan uses the passive tree of its To Stage. **Queue Nodes to HUD** is off when the two stages use different tree versions, because the HUD cannot show those nodes.
 - A crafted Path of Building share code, `pobb.in` link or item text can no longer freeze the app.
 - PoB migration guide: **Queue Nodes to HUD** now queues nodes on the stage or build you are migrating from, so the HUD shows them. Your chosen stages and ticked steps no longer reset, the tree diff follows the selected To Stage, and it clears when the overlay closes.
 - PoB builds: quick edits to skills, gems, config and notes no longer undo each other, creating a comparison build no longer replaces the one on screen, and character level and ascendancy save when you finish typing.

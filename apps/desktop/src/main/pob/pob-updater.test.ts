@@ -800,6 +800,10 @@ describe('PobRuntimeUpdater', () => {
       status: 'degraded',
       issues: [{ code: 'UNRESOLVED_NODE_ICON', severity: 'warn', count: 2 }],
     });
+    // A build made for an older tree exports that tree too. The status stays about the current one.
+    updater.recordArtReport({ ...report, treeVersion: '0_3', status: 'unsupported' });
+    expect(updater.getArtReport('0.25.0', '0_3')?.status).toBe('unsupported');
+    expect(updater.getStatus().artReport).toMatchObject({ treeVersion: '0_4', status: 'degraded' });
     // A new updater instance (next app start) restores the summary for the active runtime.
     const restarted = new PobRuntimeUpdater(tmp, db, vi.fn<FetchLike>(), createFakeEngine(), () => '', vi.fn(), null);
     expect(restarted.getStatus().artReport?.status).toBe('degraded');

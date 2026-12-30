@@ -135,6 +135,11 @@ function keepSiteInTitle(win: BrowserWindow, title: string): void {
   // Otherwise the page's own title would replace the site.
   win.on('page-title-updated', (ev) => ev.preventDefault());
   win.webContents.on('did-navigate', (_ev, url) => showSite(url));
+  // The page chooses the features of a pop-up, and could ask for one that shows no title.
+  win.webContents.setWindowOpenHandler(() => ({
+    action: 'allow',
+    overrideBrowserWindowOptions: { frame: true, titleBarStyle: 'default', fullscreen: false, kiosk: false },
+  }));
   win.webContents.on('did-create-window', (child) => {
     keepSiteInTitle(child, title);
     // Until its first page loads, the window is empty and the page that opened it can write to it.

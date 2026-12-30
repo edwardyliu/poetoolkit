@@ -217,14 +217,15 @@ export class PobRuntimeUpdater {
 
   /**
    * Stores a passive tree artwork drift report (full report in `kv_state`, summary in the runtime
-   * status) so Settings, logs, and agents can see what upstream changed.
+   * status) so Settings, logs, and agents can see what upstream changed. The status is about the
+   * runtime's current tree, so a report for an older one, which has no artwork, leaves it as it is.
    *
    * @param report - Report from `buildPobTreeArtReport`.
    */
   recordArtReport(report: PobTreeArtReport): void {
     this.localDb.setJson(artReportKey(report.runtimeVersion, report.treeVersion), report);
     const active = this.localDb.getActivePobRuntimeVersion();
-    if (!active || active.version === report.runtimeVersion) {
+    if (!active || (active.version === report.runtimeVersion && active.treeVersion === report.treeVersion)) {
       this.emitStatus({ artReport: summarizePobTreeArtReport(report) });
     }
   }
