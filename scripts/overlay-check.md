@@ -1,5 +1,7 @@
 # Windows overlay test report
 
+For a quick automated check without the game, run `pwsh -File scripts/overlay-standin-test.ps1` after building. It tests attach, click-through, focus, the overlay hotkey, move, resize, minimize and close against a stand-in window, and CI runs it on every pull request. The steps below cover what it cannot: the real game, several monitors and display scaling.
+
 After building from the repository root, start PoE 2 and run this in PowerShell 7 with the actual display mode.
 
 ```powershell
