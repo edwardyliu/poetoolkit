@@ -255,12 +255,12 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
     options = { recalculate: true },
   ) => {
     const doc = useToolkitStore.getState().pobActiveBuild;
-    if (doc) await pobSaveBuild(edit(doc), options);
+    return doc ? pobSaveBuild(edit(doc), options) : false;
   };
 
   const handleUnequipSlot = async (slot: string) => {
     if (!activeItemSet) return;
-    await saveBuildEdit((doc) => ({
+    const ok = await saveBuildEdit((doc) => ({
       ...doc,
       itemSets: doc.itemSets.map((s) => {
         if (s.id !== activeItemSet.id) return s;
@@ -269,7 +269,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
         return { ...s, slots: nextSlots };
       }),
     }));
-    showToast(`Cleared ${slot}`, 'info');
+    if (ok) showToast(`Cleared ${slot}`, 'info');
   };
 
   const handleAddSkillGroup = async () => {
@@ -1404,7 +1404,14 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                                     return {
                                       ...doc,
                                       skillGroups: next,
-                                      mainSocketGroup: Math.max(1, Math.min(doc.mainSocketGroup, next.length || 1)),
+                                      // Removing an earlier group moves the main one up by one.
+                                      mainSocketGroup: Math.max(
+                                        1,
+                                        Math.min(
+                                          gIdx + 1 < doc.mainSocketGroup ? doc.mainSocketGroup - 1 : doc.mainSocketGroup,
+                                          next.length,
+                                        ),
+                                      ),
                                     };
                                   })
                                 }

@@ -213,8 +213,8 @@ export function NextPassiveNodesHud() {
     logUiAction('pobHud:markAllocated', { nodeId: entry.nodeId });
     await releasePassthroughBriefly();
     clearPobLevelUpPulse();
-    await pobEditPassiveTree(pobActiveBuild.id, { allocate: [entry.nodeId] });
-    showToast(`Marked "${entry.name}" allocated`, 'success');
+    const ok = await pobEditPassiveTree(pobActiveBuild.id, { allocate: [entry.nodeId] });
+    if (ok) showToast(`Marked "${entry.name}" allocated`, 'success');
   };
 
   const handleOpenTreeOverlay = async () => {

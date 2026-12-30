@@ -342,12 +342,13 @@ export interface ToolkitState {
   pobCreateBuild: (params?: PobCreateBuildRequest) => Promise<boolean>;
   /**
    * Saves and optionally recalculates a modified PoB 2 build document. The edit is applied to the
-   * local active build first, so base `doc` on the current `pobActiveBuild` of the store.
+   * local active build first, so base `doc` on the current `pobActiveBuild` of the store. Returns
+   * `true` when it saved without a warning, so callers do not replace a warning with their own toast.
    */
   pobSaveBuild: (
     doc: PobBuildDocument,
     options?: { setActive?: boolean; recalculate?: boolean },
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   /** Switches the active PoB 2 build. */
   pobSelectBuild: (id: string) => Promise<void>;
   /** Duplicates an existing PoB 2 build. */
@@ -1204,10 +1205,13 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       set((state) => applyPobEdit(state, res, seq));
       if (res.warnings?.length) {
         get().showToast(res.warnings[0], 'warn');
+        return false;
       }
+      return true;
     } catch (err) {
       get().showToast(err instanceof Error ? err.message : 'Failed to save build.', 'warn');
       await resyncPobBuild(seq, doc.id);
+      return false;
     } finally {
       pobEditsInFlight--;
       set({ pobBusy: false });

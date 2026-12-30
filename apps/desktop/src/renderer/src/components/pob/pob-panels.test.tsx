@@ -278,3 +278,38 @@ it('keeps the passive nodes HUD hidden after the overlay was open', () => {
   view.unmount();
   expect(mount(<NextPassiveNodesHud />).query('Hide Next Passive Nodes HUD')).toBeUndefined();
 });
+
+it.each([
+  ['disk full', () => Promise.reject(new Error('disk full'))],
+  ['Calculation deferred', async () => ({ doc: blank, summary: null, builds: [], warnings: ['Calculation deferred'] })],
+  ['Cleared Helmet', async () => ({ doc: blank, summary: null, builds: [] })],
+])('shows "%s" after clearing a slot', async (message, save) => {
+  const item = { id: 1, name: 'Lid', baseType: 'Iron Cap', rarity: 'RARE', rawText: 'Rarity: RARE\nLid\nIron Cap' };
+  show({ ...blank, items: [item as never], itemSets: [{ ...blank.itemSets[0], slots: { Helmet: 1 } }] });
+  api.pobSaveBuild.mockImplementation(save);
+  const view = mount(<PobPanel />);
+  view.click('Clear Helmet');
+  await view.settle();
+  expect(toast()).toBe(message);
+});
+
+it('reports a failed Mark allocated in the HUD', async () => {
+  show(staged);
+  api.pobUpdatePassives.mockRejectedValue(new Error('disk full'));
+  const view = mount(<NextPassiveNodesHud />);
+  view.click('Mark node allocated in active PoB build');
+  await view.settle();
+  expect(toast()).toBe('disk full');
+});
+
+it.each([[1, 1], [2, 2], [3, 2]])('keeps the main skill when group %i is removed', (removed, main) => {
+  const skillGroups = ['A', 'B', 'C'].map((label) => ({
+    label, slot: '', enabled: true, includeInFullDps: true, mainActiveSkill: 1, gems: [],
+  }));
+  show({ ...blank, skillGroups, mainSocketGroup: 2 });
+  api.pobSaveBuild.mockReturnValue(new Promise(() => {}));
+  const view = mount(<PobPanel />);
+  view.click('Skills & Config (3)');
+  view.click(`Remove skill group ${removed}`);
+  expect(api.pobSaveBuild.mock.calls[0][0].mainSocketGroup).toBe(main);
+});
