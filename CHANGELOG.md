@@ -141,6 +141,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - README: hotkeys are described correctly. They work in every program, not only in the game, and can be changed.
 - Plugin guide: the tutorial plugin keeps timing zones while you play, and its number setting can be typed into.
 - Regex search: a stash tab order you are typing is no longer reset when other settings change.
+- Developer guides: only chat commands go through the chat command check. Pasted search text has its own check.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
