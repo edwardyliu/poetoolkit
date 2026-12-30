@@ -141,6 +141,20 @@ it('only reports a created profile when the build was created', async () => {
   expect(toast()).toBe('disk full');
 });
 
+it('drops the chosen ascendancy when the next build has another class', () => {
+  const witch: PobBuildDocument = { ...blank, className: 'Witch', ascendancyName: 'Infernalist' };
+  show(witch);
+  api.pobCreateBuild.mockReturnValue(new Promise(() => {}));
+  const view = mount(<Guide />);
+  const ascendancy = () => view.all().filter((n) => n.type === 'select').at(-1)!;
+  (ascendancy().props.onChange as (e: unknown) => void)({ target: { value: 'Infernalist' } });
+  expect(ascendancy().props.value).toBe('Infernalist');
+  show({ ...blank, id: 'b', className: 'Ranger', ascendancyName: 'Deadeye' });
+  expect(ascendancy().props.value).toBe('None');
+  view.click('Snapshot My Character Build');
+  expect(api.pobCreateBuild.mock.calls[0][0]).toMatchObject({ className: 'Ranger', ascendancyName: 'None' });
+});
+
 it('diffs the tree against the selected To Stage, read-only while it is not the active one', () => {
   show({ ...staged, activeSpecIndex: 1 });
   const view = mount(<Guide />);
