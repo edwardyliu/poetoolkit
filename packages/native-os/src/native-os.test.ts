@@ -884,4 +884,54 @@ describe('Browser Scanner, Launcher & League Auto-Detection', () => {
 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
+
+  it('reads the league only from trade whispers and engine lines, never from other chat', () => {
+    const leagues = ['Conquerors of Wraeclast', 'Standard', 'Hardcore', 'Dawn+ (PL123)'];
+    const detect = (...lines: string[]) => parseLeagueFromClientLogChunk(lines.join('\r\n'), leagues);
+    const prefix = '2026/12/14 18:29:10 2316799111 c12 [INFO Client 7124] ';
+
+    const whispers: Array<[string, string]> = [
+      ['@To Bob: Hi, I would like to buy your Ring listed for 5 exalted in Standard (stash tab "sold in Hardcore"; position: left 1, top 2)', 'Standard'],
+      ['@From <POE> Bob: Hi, I would like to buy your Ring in Hardcore (stash tab "~b/o 1 divine"; position: left 1, top 2)', 'Hardcore'],
+      ["@From Bob: Hi, I'd like to buy your 10 Exalted Orb for my 1 Divine Orb in Standard.", 'Standard'],
+      ['@To Bob: Hi, I would like to buy your Ring listed for 1 divine in Dawn+ (PL123) (stash tab "A"; position: left 1, top 2)', 'Dawn+ (PL123)'],
+      ['@To Bob: Hi, I would like to buy your Ring in Dawn+ (PL123)', 'Dawn+ (PL123)'],
+    ];
+    for (const [whisper, league] of whispers) {
+      expect(detect(whisper)).toBe(league);
+      expect(detect(prefix + whisper, `${prefix}#Someone: i died in hardcore`)).toBe(league);
+    }
+
+    const trade = 'Hi, I would like to buy your Ring listed for 5 exalted in Hardcore';
+    const otherChat = [
+      ...['#', '$', '%', '&', '', '<TAG> '].flatMap((channel) => [
+        `${channel}Someone: is this good in standard`,
+        `${channel}Someone: ${trade}`,
+        `${channel}Someone: @From Bob: ${trade}`,
+        `${channel}Someone: [WARN Client 1] ConquerorsBattleWindow`,
+        `${channel}ConquerorsFan: hello`,
+      ]),
+      '@From Bob: i died in hardcore',
+      '@From Bob: did you buy your ring in Standard',
+      '@From Bob: conquerors is fun',
+      `@From Bob: ${trade}ish`,
+      ': ConquerorsFan has joined the area.',
+      ': ConquerorsFan (Witch) is now level 5',
+    ];
+    for (const line of otherChat) {
+      expect(detect(line), line).toBeNull();
+      expect(detect(prefix + line), prefix + line).toBeNull();
+    }
+
+    // The tail read can start inside a chat line that quotes a whisper
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poetoolkit-league-'));
+    const logPath = path.join(tmpDir, 'Client.txt');
+    const quoted = `@From Bob: ${trade}\n`;
+    const filler = 'x'.repeat(64 * 1024 - quoted.length - 1);
+    fs.writeFileSync(logPath, `${prefix}#Someone: ${quoted}${filler}\n`, 'utf8');
+    expect(detectActivePoE2League({ clientLogPath: logPath, knownLeagues: leagues }).source).toBe(
+      'active-challenge-default',
+    );
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
 });

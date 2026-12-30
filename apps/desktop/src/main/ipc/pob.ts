@@ -8,6 +8,7 @@
  * @module
  */
 import fs from 'node:fs';
+import path from 'node:path';
 import { clipboard, dialog, shell } from 'electron';
 import {
   POB_INGAME_BUILD_MAX_BYTES,
@@ -33,6 +34,11 @@ const TREE_VERSION_RE = /^\d+_\d+$/;
 
 function nonNegativeInt(value: unknown): number | undefined {
   return Number.isInteger(value) && (value as number) >= 0 ? (value as number) : undefined;
+}
+
+/** Whether a folder is a macOS app or other bundle, which `shell.openPath` would launch. */
+function isMacBundle(realDir: string): boolean {
+  return /\.app$/i.test(realDir) || fs.existsSync(path.join(realDir, 'Contents', 'Info.plist'));
 }
 
 function assertPobEnabled(ctx: MainContext): void {
@@ -641,7 +647,14 @@ export function registerPobHandlers(ctx: MainContext): void {
   handleIpc('pob:openBuildPlannerDir', async () => {
     const { resolvedDir } = pob.getBuildPlannerDirInfo();
     await fs.promises.mkdir(resolvedDir, { recursive: true });
-    const errMsg = await shell.openPath(resolvedDir);
+    let target = resolvedDir;
+    if (process.platform === 'darwin') {
+      target = await fs.promises.realpath(resolvedDir);
+      if (isMacBundle(target)) {
+        return { ok: false, error: 'The BuildPlanner folder is set to an app. Choose another folder with Browse.' };
+      }
+    }
+    const errMsg = await shell.openPath(target);
     return errMsg ? { ok: false, error: errMsg } : { ok: true };
   });
 

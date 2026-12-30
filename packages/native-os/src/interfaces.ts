@@ -267,8 +267,11 @@ export interface IInputHookAdapter {
    * @param clipboard - Clipboard used to stage the text; restored afterwards.
    * @param text - A command, validated by `validateSingleActionChatCommand`, or one line of search text.
    * @param mode - `chat-command` opens chat and sends; `search-paste` pastes into the focused field.
-   * @param options - `forceDispatch` skips the game-focus check (used from the Companion window).
-   * @returns `ok: false` with an `error` when validation or dispatch fails.
+   * @param options - `forceDispatch` skips the game-focus check. Pass `true` only after confirming
+   *   that the game window has focus; otherwise the keys go to whichever window is in front.
+   *   Without it, the text is only copied to the clipboard when the game is not focused.
+   * @returns `ok: false` with an `error` when validation or dispatch fails; `ok: true` also when
+   *   the text was only copied.
    */
   sendSingleActionText(
     clipboard: ClipboardLike,

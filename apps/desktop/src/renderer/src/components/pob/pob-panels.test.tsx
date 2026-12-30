@@ -220,9 +220,47 @@ it('keeps both config toggles made before the first recalculation returns', () =
   });
 });
 
+it('keeps an equipped item when the config changes before the equip answers', async () => {
+  const item = { id: 1, name: 'Lid', baseType: 'Iron Cap', rarity: 'RARE', rawText: 'Rarity: RARE\nLid\nIron Cap' };
+  show(blank);
+  let answer: (res: unknown) => void = () => {};
+  api.pobEquipItem.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  api.pobSaveBuild.mockImplementation(async (doc) => ({ doc, summary: null, builds: [] }));
+  const view = mount(<PobPanel />);
+  view.click('Skills & Config (0)');
+  void store.getState().pobEquipItem({ buildId: 'a', slot: 'Helmet', rawOrPobItemText: item.rawText });
+  view.change('Enemy boss type', { value: 'Uber' });
+  view.click('Snapshots & Notes');
+  view.change('Build notes', { value: 'for A' });
+  view.blur('Build notes');
+  answer({ doc: { ...blank, items: [item] }, summary: null, builds: [], summaryPending: true });
+  await view.settle();
+  expect(api.pobSaveBuild).toHaveBeenLastCalledWith(
+    expect.objectContaining({ items: [item], notes: 'for A', config: expect.objectContaining({ enemyIsBoss: 'Uber' }) }),
+    { recalculate: false },
+  );
+});
+
+it('shows no stray 0 for an item with quality 0', () => {
+  const rawText = 'Rarity: RARE\nLid\nIron Cap\nItem Level: 80\nQuality: 0\nImplicits: 0\n+50 to maximum Life';
+  const item = { id: 1, name: 'Lid', baseType: 'Iron Cap', rarity: 'RARE', rawText };
+  show({ ...blank, items: [item as never], itemSets: [{ ...blank.itemSets[0], slots: { Helmet: 1 } }] });
+  const text = mount(<PobPanel />).text();
+  expect(text).toContain('iLvl 80');
+  expect(text).not.toContain('iLvl 800');
+});
+
+it.each([['Alt+T', ' (Alt+T)'], ['', '']])('names the tree overlay hotkey "%s"', (pobTreeOverlay, shown) => {
+  show(blank);
+  const { settings } = store.getState();
+  store.setState({ settings: { ...settings, hotkeys: { ...settings.hotkeys, pobTreeOverlay } } });
+  const button = `Launch full-viewport translucent Passive Tree Overlay${shown}`;
+  expect(mount(<PobPanel />).query(button)).toBeDefined();
+});
+
 it('saves level and ascendancy once, on commit', () => {
   show(blank);
-  api.pobUpdatePassives.mockReturnValue(new Promise(() => {}));
+  api.pobUpdatePassives.mockResolvedValue({ doc: blank, summary: null, builds: [], summaryPending: true });
   const view = mount(<PobPanel />);
   view.click('Snapshots & Notes');
   view.change('Character level', { value: '' });
@@ -311,7 +349,7 @@ it('reports failed snapshot actions', async () => {
     ['Restore', api.pobRestoreSnapshot],
     ['Delete snapshot Act 1', api.pobDeleteSnapshot],
   ] as const) {
-    call.mockRejectedValueOnce(new Error(`${name} failed`));
+    call.mockRejectedValueOnce(new Error(`Error invoking remote method 'pob:x': Error: ${name} failed`));
     api.pobSaveSnapshot.mockResolvedValue({ id: 'backup', buildId: 'a', label: 'Backup', level: 5 });
     view.click(name);
     await view.settle();

@@ -686,11 +686,11 @@ export class LocalSqliteStore {
     }
   }
 
-  /** Updates the cached calculation summary for a saved PoB 2 build. */
-  updatePobBuildSummary(id: string, summary: PobCalculationSummary): void {
+  /** Updates the cached calculation summary for a saved PoB 2 build, or removes it with `null`. */
+  updatePobBuildSummary(id: string, summary: PobCalculationSummary | null): void {
     this.db
       .prepare('UPDATE pob_builds SET summary_json = ? WHERE id = ?')
-      .run(JSON.stringify(summary), id);
+      .run(summary ? JSON.stringify(summary) : null, id);
   }
 
   /** Deletes a saved PoB 2 build and all of its progression snapshots. */

@@ -146,7 +146,7 @@ function RegexSearchSettingsTab({
             <div>
               <div className="font-medium">Auto-Clear Arrows on Zone Leave</div>
               <div className="text-[10px] text-zinc-500">
-                Clear active Stash Rail highlights when entering a combat area
+                Clear active Stash Rail highlights when you change zone
               </div>
             </div>
             <input

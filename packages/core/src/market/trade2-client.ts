@@ -50,6 +50,18 @@ export interface TradeSearchOptions {
   maxResults?: number;
 }
 
+/**
+ * Minimum DPS a search asks for: 85% of the weapon's own total DPS, and only when it also asks for
+ * the exact base type.
+ *
+ * @param item - Item being priced.
+ * @param includeBaseType - {@link TradeSearchOptions.includeBaseType} of the search.
+ * @returns The minimum, or `undefined` when the search has none.
+ */
+export function getTradeMinDps(item: ParsedItem, includeBaseType: boolean | undefined): number | undefined {
+  return item.weapon?.totalDps && includeBaseType ? Math.floor(item.weapon.totalDps * 0.85) : undefined;
+}
+
 /** One modifier of a Trade2 listing, with tier and roll range when GGG provides them. */
 export interface TradeListingMod {
   text: string;
@@ -679,8 +691,9 @@ export class Trade2Client {
       mapFilters.map_tier = { min: item.waystone.tier };
     }
 
-    if (item.weapon?.totalDps && options.includeBaseType) {
-      equipmentFilters.dps = { min: Math.floor(item.weapon.totalDps * 0.85) };
+    const minDps = getTradeMinDps(item, options.includeBaseType);
+    if (minDps !== undefined) {
+      equipmentFilters.dps = { min: minDps };
     }
 
     if (Object.keys(typeFilters).length > 0) {
