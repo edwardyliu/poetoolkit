@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { createBlankPobBuild, createDefaultPluginRegistry } from '@poetoolkit/core';
 import { useToolkitStore as store } from './useToolkitStore.js';
 
 afterEach(() => {
@@ -77,4 +78,95 @@ it('ignores unclassified party levels when the build plugin is disabled', async 
   emit('onGameLogEvent', { type: 'level-up', characterName: 'Other', className: 'Monk', level: 99 });
   expect(store.getState().characterLevel).toEqual(before);
   expect(store.getState().pobLevelUpPulse).toBeNull();
+});
+
+it('starts empty search drafts on the configured defaults and keeps searches in progress', async () => {
+  const { api } = bridge();
+  const plugins = createDefaultPluginRegistry().listSnapshots().map((p) => ({
+    ...p, config: { ...p.config, defaultTarget: 'stash', defaultCategory: 'Boss' },
+  }));
+  api.getInitialState.mockResolvedValue({ ...store.getInitialState(), plugins });
+  await store.getState().initialize();
+  expect(store.getState().regexDraft.target).toBe('stash');
+  expect(store.getState().wikiSearchDraft.category).toBe('Boss');
+
+  store.setState(store.getInitialState(), true);
+  api.getInitialState.mockResolvedValue({
+    ...store.getInitialState(), plugins,
+    persistedDrafts: {
+      regexDraft: { target: 'vendor', baseItems: ['Any Boots'] },
+      wikiSearchDraft: { query: 'uncut', category: 'Currency' },
+    },
+  } as never);
+  await store.getState().initialize();
+  expect(store.getState().regexDraft.target).toBe('vendor');
+  expect(store.getState().wikiSearchDraft.category).toBe('Currency');
+});
+
+const build = createBlankPobBuild({ id: 'a', name: 'A' });
+const deferred = () => {
+  let resolve: (value: unknown) => void = () => {};
+  let reject: (reason: Error) => void = () => {};
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+};
+const summary = (totalDps: number) => ({ totalDps }) as never;
+
+it('keeps the newest build edit when an older save answers late', async () => {
+  const [one, two] = [deferred(), deferred()];
+  vi.stubGlobal('window', {
+    poetoolkit: { pobSaveBuild: vi.fn().mockReturnValueOnce(one.promise).mockReturnValueOnce(two.promise) },
+  });
+  store.setState({ pobActiveBuild: build });
+  const save = (notes: string) =>
+    store.getState().pobSaveBuild({ ...store.getState().pobActiveBuild!, notes });
+  const first = save('one');
+  const second = save('two');
+  expect(store.getState().pobActiveBuild?.notes).toBe('two');
+  one.resolve({ doc: { ...build, notes: 'one' }, summary: summary(1), builds: [] });
+  await first;
+  expect(store.getState().pobActiveBuild?.notes).toBe('two');
+  two.resolve({ doc: { ...build, notes: 'two' }, summary: summary(2), builds: [] });
+  await second;
+  expect(store.getState().pobActiveBuild?.notes).toBe('two');
+  expect(store.getState().pobActiveSummary?.totalDps).toBe(2);
+});
+
+it('ignores a save response for a build that is no longer shown', async () => {
+  const saved = deferred();
+  vi.stubGlobal('window', { poetoolkit: { pobSaveBuild: () => saved.promise } });
+  store.setState({ pobActiveBuild: build, pobActiveSummary: null });
+  const pending = store.getState().pobSaveBuild({ ...build, notes: 'x' });
+  store.setState({ pobActiveBuild: { ...build, id: 'b' } });
+  saved.resolve({ doc: { ...build, notes: 'x' }, summary: summary(1), builds: [] });
+  await pending;
+  expect(store.getState().pobActiveBuild?.id).toBe('b');
+  expect(store.getState().pobActiveSummary).toBeNull();
+});
+
+it('reloads the build from Main when a save fails', async () => {
+  vi.stubGlobal('window', {
+    poetoolkit: {
+      pobSaveBuild: async () => { throw new Error('too large'); },
+      pobGetActiveBuild: async () => ({ doc: build, summary: null }),
+    },
+  });
+  store.setState({ pobActiveBuild: build });
+  await store.getState().pobSaveBuild({ ...build, notes: 'lost' });
+  expect(store.getState().pobActiveBuild?.notes).toBe('');
+  expect(store.getState().toast?.message).toBe('too large');
+});
+
+it('keeps the build on screen when another one is created without activating it', async () => {
+  const doc = { ...build, id: 'new' };
+  const pobCreateBuild = vi.fn(async () => ({ doc, summary: null, builds: [{ id: 'a' }, { id: 'new' }] }));
+  vi.stubGlobal('window', { poetoolkit: { pobCreateBuild } });
+  store.setState({ pobActiveBuild: build });
+  expect(await store.getState().pobCreateBuild({ activate: false })).toBe(true);
+  expect(store.getState().pobActiveBuild?.id).toBe('a');
+  expect(store.getState().pobBuilds).toHaveLength(2);
+  expect(await store.getState().pobCreateBuild()).toBe(true);
+  expect(store.getState().pobActiveBuild?.id).toBe('new');
+  pobCreateBuild.mockRejectedValue(new Error('disk full'));
+  expect(await store.getState().pobCreateBuild()).toBe(false);
 });

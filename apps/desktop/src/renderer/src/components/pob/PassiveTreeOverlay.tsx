@@ -5,6 +5,7 @@ import {
   GitBranch,
   Layers,
   Loader2,
+  RefreshCw,
   Search,
   Sparkles,
   X,
@@ -61,8 +62,21 @@ export function PassiveTreeOverlay() {
     }
   }, [pobLoadTreeGraph, pobTreeError, pobTreeGraph, pobTreeLoading]);
 
-  const activeSpec =
-    pobActiveBuild?.treeSpecs[pobActiveBuild.activeSpecIndex] ?? pobActiveBuild?.treeSpecs[0];
+  // Every way of closing the overlay unmounts it. The ID check keeps a fresh diff alive when React
+  // StrictMode remounts the component in development.
+  useEffect(
+    () => () => {
+      const state = useToolkitStore.getState();
+      if (state.fullViewportOverlayPluginId !== POB_PLUGIN.manifest.id) state.setPobTreeCompareOverride(null);
+    },
+    [],
+  );
+
+  // A migration diff can show another stage than the active one. Edits and stat previews always
+  // apply to the active stage, so that view is read-only.
+  const shownSpecIndex = pobTreeCompareOverride?.specIndex ?? pobActiveBuild?.activeSpecIndex ?? 0;
+  const viewOnly = Boolean(pobActiveBuild && shownSpecIndex !== pobActiveBuild.activeSpecIndex);
+  const activeSpec = pobActiveBuild?.treeSpecs[shownSpecIndex] ?? pobActiveBuild?.treeSpecs[0];
   const allocatedNodes = activeSpec?.nodes ?? [];
   const plannedNodes = activeSpec?.plannedNodes ?? [];
   const weaponSet1Nodes = activeSpec?.weaponSet1Nodes ?? [];
@@ -144,7 +158,10 @@ export function PassiveTreeOverlay() {
             <select
               aria-label="Active PoB Build"
               value={pobActiveBuild?.id ?? ''}
-              onChange={(e) => void pobSelectBuild(e.target.value)}
+              onChange={(e) => {
+                setPobTreeCompareOverride(null);
+                void pobSelectBuild(e.target.value);
+              }}
               className="rounded-lg border border-zinc-700 bg-obsidian-900 px-2 py-1 text-[11px] font-medium text-zinc-100 focus:border-amber-500/60 focus:outline-none"
             >
               {pobBuilds.map((b) => (
@@ -157,7 +174,10 @@ export function PassiveTreeOverlay() {
 
           {pobTreeCompareOverride && (
             <div className="inline-flex items-center gap-1.5 rounded-lg border border-fuchsia-500/45 bg-fuchsia-500/15 px-2 py-1 text-[10px] font-semibold text-fuchsia-200">
-              <span>Diff: {pobTreeCompareOverride.label}</span>
+              <span>
+                Diff: {pobTreeCompareOverride.label}
+                {viewOnly && ` → ${activeSpec?.title || `Stage ${shownSpecIndex + 1}`} (view only)`}
+              </span>
               <button
                 type="button"
                 onClick={() => setPobTreeCompareOverride(null)}
@@ -292,7 +312,22 @@ export function PassiveTreeOverlay() {
 
       {/* Main Full-Viewport Canvas */}
       <div className="relative min-h-0 flex-1">
-        {pobTreeLoading || !pobTreeGraph ? (
+        {pobTreeError && !pobTreeLoading && !pobTreeGraph ? (
+          <div
+            role="alert"
+            className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-red-200"
+          >
+            {pobTreeError}
+            <button
+              type="button"
+              onClick={() => void pobLoadTreeGraph()}
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-obsidian-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:border-amber-500/50 hover:text-amber-200"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Retry
+            </button>
+          </div>
+        ) : pobTreeLoading || !pobTreeGraph ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-zinc-300">
             <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
             <span>Loading upstream PathOfBuilding-PoE2 passive skill tree...</span>
@@ -313,13 +348,14 @@ export function PassiveTreeOverlay() {
                   : undefined
             }
             rootNodeIds={rootNodeIds}
-            buildId={pobActiveBuild?.id}
+            buildId={viewOnly ? undefined : pobActiveBuild?.id}
             searchQuery={searchQuery}
             weaponSetMode={weaponSetMode}
             focusTarget={focusTarget}
-            onCopyNodeName={(name) => void handleCopyNodeName(name)}
             onEditTree={
-              pobActiveBuild ? (edit) => void pobEditPassiveTree(pobActiveBuild.id, edit) : undefined
+              pobActiveBuild && !viewOnly
+                ? (edit) => void pobEditPassiveTree(pobActiveBuild.id, edit)
+                : undefined
             }
           />
         )}
@@ -357,7 +393,7 @@ export function PassiveTreeOverlay() {
             <span className="inline-flex items-center gap-1">
               <span className="h-2 w-2 rounded-full bg-emerald-400" /> Set II
             </span>
-            <span>Shift/Right-Click = Plan · Left-Click = Allocate/Refund</span>
+            {!viewOnly && <span>Shift/Right-Click = Plan · Left-Click = Allocate/Refund</span>}
           </div>
         </div>
       </div>

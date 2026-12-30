@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Crosshair, Loader2, Minus, Plus, RotateCcw } from 'lucide-react';
+import { Crosshair, Loader2, Minus, Plus, RotateCcw } from 'lucide-react';
 import {
   buildTreeGraphIndex,
   diffPassiveTreeSpecs,
@@ -51,8 +51,6 @@ export interface PassiveTreeCanvasProps {
    * lists) are sent so rapid clicks compose instead of overwriting each other.
    */
   onEditTree?: (edit: PobPassiveTreeEdit) => void;
-  /** Optional copy callback for copying hovered node names for PoE 2's Ctrl+F search. */
-  onCopyNodeName?: (name: string) => void;
   /** The build's ascendancy: its portrait is drawn under the ascendancy tree (others dimmed). */
   ascendancyName?: string;
   /** Extra CSS classes on the container. */
@@ -106,7 +104,6 @@ export function PassiveTreeCanvas({
   weaponSetMode = 'main',
   focusTarget,
   onEditTree,
-  onCopyNodeName,
   ascendancyName,
   className,
 }: PassiveTreeCanvasProps) {
@@ -877,14 +874,8 @@ export function PassiveTreeCanvas({
             </div>
           )}
 
-          <div className="mt-1.5 flex items-center justify-between border-t border-zinc-800/70 pt-1 text-[9px] text-zinc-500">
-            <span>Click: Allocate/Refund · Shift/Right-Click: Plan</span>
-            {onCopyNodeName && (
-              <span className="inline-flex items-center gap-0.5 text-amber-300/80">
-                <Copy className="h-2.5 w-2.5" />
-                Ctrl+F ready
-              </span>
-            )}
+          <div className="mt-1.5 border-t border-zinc-800/70 pt-1 text-[9px] text-zinc-500">
+            {onEditTree ? 'Click: Allocate/Refund · Shift/Right-Click: Plan' : 'View only'}
           </div>
         </div>
       )}

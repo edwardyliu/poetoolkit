@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -23,6 +23,7 @@ import {
 } from '@poetoolkit/core';
 import { useToolkitStore } from '../../store/useToolkitStore.js';
 import { cn, getRarityStyles } from '../../lib/utils.js';
+import { LevelInput } from '../DraftInput.js';
 import { PobItemStatsBody } from './PobItemStatsBody.js';
 import { toItemRarity } from './pob-format.js';
 
@@ -100,10 +101,20 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
   const [collapsedPhases, setCollapsedPhases] = useState<Set<string>>(new Set());
   const [expandedGearSlots, setExpandedGearSlots] = useState<Set<string>>(new Set());
 
-  // Re-sync defaults when switching active target build
+  // Queueing nodes makes the source stage active; that must not reset the plan being viewed.
+  const queuedSpecIdxRef = useRef<number | null>(null);
+
+  // Re-sync stages when switching the active target build or its active stage
   useEffect(() => {
+    const queuedSpecIdx = queuedSpecIdxRef.current;
+    queuedSpecIdxRef.current = null;
+    if (queuedSpecIdx === targetBuild.activeSpecIndex) return;
     setTargetSpecIdx(targetBuild.activeSpecIndex);
     setSourceSpecIdx(Math.max(0, targetBuild.activeSpecIndex - 1));
+  }, [targetBuild.id, targetBuild.activeSpecIndex, targetBuild.treeSpecs.length]);
+
+  // Fall back to another mode or source build when the current one is no longer available
+  useEffect(() => {
     if (mode === 'stage-to-stage' && targetBuild.treeSpecs.length <= 1) {
       setMode(otherBuilds.length > 0 ? 'build-to-build' : 'from-progress');
     }
@@ -114,7 +125,7 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
         setMode(targetBuild.treeSpecs.length > 1 ? 'stage-to-stage' : 'from-progress');
       }
     }
-  }, [targetBuild.id, targetBuild.activeSpecIndex, targetBuild.treeSpecs.length, otherBuilds, mode, sourceBuildId]);
+  }, [targetBuild.treeSpecs.length, otherBuilds, mode, sourceBuildId]);
 
   // Keep progress level synced when a fresh Client.txt level-up arrives
   useEffect(() => {
@@ -257,18 +268,36 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
     showToast('Reset migration checklist', 'info');
   };
 
+  // The HUD skips nodes a stage already has, so the queue goes on the stage being migrated from.
+  // Current Progress mode has no such stage, so it offers no queue.
+  const queueTarget =
+    mode === 'stage-to-stage' && hasMultipleSpecs
+      ? { build: targetBuild, specIndex: sourceSpecIdx }
+      : mode === 'build-to-build' && sourceBuildRecord
+        ? { build: sourceBuildRecord.doc, specIndex: sourceBuildRecord.doc.activeSpecIndex }
+        : null;
+
   const handlePushToHud = async () => {
-    if (plan.allocateOrderNodeIds.length === 0) {
-      showToast('No new passive nodes to queue for this migration.', 'info');
-      return;
-    }
-    await pobUpdatePassives({
-      buildId: targetBuild.id,
-      specIndex: targetSpecIdx,
+    if (!queueTarget) return;
+    const { build, specIndex } = queueTarget;
+    const switchesStage = build.id === targetBuild.id && specIndex !== targetBuild.activeSpecIndex;
+    if (switchesStage) queuedSpecIdxRef.current = specIndex;
+    const ok = await pobUpdatePassives({
+      buildId: build.id,
+      specIndex,
       plannedNodes: plan.allocateOrderNodeIds,
     });
+    if (!ok) {
+      queuedSpecIdxRef.current = null;
+      return;
+    }
+    const count = plan.allocateOrderNodeIds.length;
     showToast(
-      `Queued ${plan.allocateOrderNodeIds.length} migration passives into Next Passive Nodes HUD`,
+      build.id !== targetBuild.id
+        ? `Queued ${count} passives on "${build.name}". Select that build to see them in the HUD.`
+        : switchesStage
+          ? `Queued ${count} passives into the HUD. "${build.treeSpecs[specIndex]?.title || `Stage ${specIndex + 1}`}" is now the active stage.`
+          : `Queued ${count} passives into the Next Passive Nodes HUD`,
       'success',
     );
   };
@@ -287,10 +316,11 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
   }, [hasMultipleSpecs, mode, sourceBuildRecord, sourceSpecIdx, targetBuild.treeSpecs]);
 
   const handleDiffOnOverlay = () => {
-    if (sourceNodesForOverlay.length > 0) {
+    if (sourceNodesForOverlay.length > 0 || targetSpecIdx !== targetBuild.activeSpecIndex) {
       setPobTreeCompareOverride({
         label: plan.sourceLabel,
         nodes: sourceNodesForOverlay,
+        specIndex: targetSpecIdx,
       });
     } else {
       setPobTreeCompareOverride(null);
@@ -299,13 +329,14 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
   };
 
   const handleCreateCurrentProfile = async () => {
-    await pobCreateBuild({
+    const ok = await pobCreateBuild({
       name: `My Current ${targetBuild.className}`,
       className: targetBuild.className,
       ascendancyName: progressAscendancy,
       level: progressLevel,
       activate: false,
     });
+    if (!ok) return;
     showToast(
       `Created "My Current ${targetBuild.className}" — equip your in-game items via Ctrl+C, then select it here to diff!`,
       'success',
@@ -392,12 +423,12 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {plan.allocateOrderNodeIds.length > 0 && (
+            {queueTarget && plan.allocateOrderNodeIds.length > 0 && (
               <button
                 type="button"
                 disabled={pobBusy}
                 onClick={() => void handlePushToHud()}
-                title="Load this migration's ordered passive allocations into the Next Passive Nodes HUD"
+                title="Queue this migration's passives, in order, on the stage or build you are migrating from"
                 className="inline-flex items-center gap-1 rounded-lg border border-sky-500/45 bg-sky-500/15 px-2 py-1 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
               >
                 <Sparkles className="h-3 w-3" />
@@ -433,14 +464,9 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
             <>
               <label className="flex items-center gap-1.5 text-zinc-400">
                 Current Lv
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
+                <LevelInput
                   value={progressLevel}
-                  onChange={(e) =>
-                    setProgressLevel(Math.max(1, Math.min(100, Number(e.target.value) || 1)))
-                  }
+                  onCommit={setProgressLevel}
                   className="w-14 rounded-lg border border-zinc-800 bg-obsidian-950 px-2 py-0.5 text-center font-mono text-xs text-zinc-100 focus:border-amber-500/50 focus:outline-none"
                 />
               </label>
@@ -648,7 +674,7 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
                 )}
               >
                 <button
-                  aria-label={`${isCollapsed ? "Expand" : "Collapse"} migration guide`}
+                  aria-expanded={!isCollapsed}
                   type="button"
                   onClick={() => togglePhaseCollapsed(phase.id)}
                   className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-obsidian-850/60"

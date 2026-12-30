@@ -42,6 +42,7 @@ import {
 import { useToolkitStore } from '../../store/useToolkitStore.js';
 import { cn, getRarityStyles } from '../../lib/utils.js';
 import type { RendererPluginPanelProps } from '../../plugins/types.js';
+import { DraftInput, LevelInput } from '../DraftInput.js';
 import { PassiveTreeCanvas } from './PassiveTreeCanvas.js';
 import { PobItemStatsBody } from './PobItemStatsBody.js';
 import { PobMigrationGuide } from './PobMigrationGuide.js';
@@ -147,9 +148,17 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
   }, [pobLoadTreeGraph, pobTreeError, pobTreeGraph, pobTreeLoading, subTab]);
 
   useEffect(() => {
-    if (subTab === 'snapshots' && pobActiveBuild) {
-      void window.poetoolkit.pobListSnapshots(pobActiveBuild.id).then(setSnapshots).catch(() => {});
-    }
+    if (subTab !== 'snapshots' || !pobActiveBuild) return;
+    let cancelled = false;
+    void window.poetoolkit
+      .pobListSnapshots(pobActiveBuild.id)
+      .then((rows) => {
+        if (!cancelled) setSnapshots(rows);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [pobActiveBuild, subTab]);
 
   const activeSpec =
@@ -228,113 +237,139 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
   };
 
   const handleCreateBuildSubmit = async () => {
-    await pobCreateBuild({
+    const ok = await pobCreateBuild({
       name: newBuildName.trim() || `${newBuildClass} Build`,
       className: newBuildClass,
       level: newBuildLevel,
       activate: true,
     });
-    setNewBuildName('');
-    setShowNewBuildBox(false);
+    if (ok) {
+      setNewBuildName('');
+      setShowNewBuildBox(false);
+    }
+  };
+
+  // Edits start from the store's current document, so quick successive ones build on each other.
+  const saveBuildEdit = async (
+    edit: (doc: PobBuildDocument) => PobBuildDocument,
+    options = { recalculate: true },
+  ) => {
+    const doc = useToolkitStore.getState().pobActiveBuild;
+    if (doc) await pobSaveBuild(edit(doc), options);
   };
 
   const handleUnequipSlot = async (slot: string) => {
-    if (!pobActiveBuild || !activeItemSet) return;
-    const nextSlots = { ...activeItemSet.slots };
-    delete nextSlots[slot];
-    const nextDoc: PobBuildDocument = {
-      ...pobActiveBuild,
-      itemSets: pobActiveBuild.itemSets.map((s) =>
-        s.id === activeItemSet.id ? { ...s, slots: nextSlots } : s,
-      ),
-    };
-    await pobSaveBuild(nextDoc, { recalculate: true });
+    if (!activeItemSet) return;
+    await saveBuildEdit((doc) => ({
+      ...doc,
+      itemSets: doc.itemSets.map((s) => {
+        if (s.id !== activeItemSet.id) return s;
+        const nextSlots = { ...s.slots };
+        delete nextSlots[slot];
+        return { ...s, slots: nextSlots };
+      }),
+    }));
     showToast(`Cleared ${slot}`, 'info');
   };
 
   const handleAddSkillGroup = async () => {
-    if (!pobActiveBuild || !newGemName.trim()) return;
-    const nextGroup: PobSkillGroup = {
-      label: newGemName.trim(),
-      slot: '',
-      enabled: true,
-      includeInFullDps: true,
-      mainActiveSkill: 1,
-      gems: [
-        {
-          nameSpec: newGemName.trim(),
-          level: Math.min(20, Math.max(1, Math.ceil(pobActiveBuild.level / 4))),
-          quality: 0,
-          enabled: true,
-          count: 1,
-        },
-      ],
-    };
-    const nextGroups = [...pobActiveBuild.skillGroups, nextGroup];
-    await pobSaveBuild(
-      {
-        ...pobActiveBuild,
-        skillGroups: nextGroups,
-        mainSocketGroup: pobActiveBuild.skillGroups.length === 0 ? 1 : pobActiveBuild.mainSocketGroup,
-      },
-      { recalculate: true },
-    );
+    if (!newGemName.trim()) return;
+    await saveBuildEdit((doc) => {
+      const nextGroup: PobSkillGroup = {
+        label: newGemName.trim(),
+        slot: '',
+        enabled: true,
+        includeInFullDps: true,
+        mainActiveSkill: 1,
+        gems: [
+          {
+            nameSpec: newGemName.trim(),
+            level: Math.min(20, Math.max(1, Math.ceil(doc.level / 4))),
+            quality: 0,
+            enabled: true,
+            count: 1,
+          },
+        ],
+      };
+      return {
+        ...doc,
+        skillGroups: [...doc.skillGroups, nextGroup],
+        mainSocketGroup: doc.skillGroups.length === 0 ? 1 : doc.mainSocketGroup,
+      };
+    });
     setNewGemName('');
   };
 
   const handleAddSupportGem = async (groupIdx: number, gemName: string) => {
-    if (!pobActiveBuild || !gemName.trim()) return;
-    const nextGroups = pobActiveBuild.skillGroups.map((g, idx) =>
-      idx === groupIdx
-        ? {
-            ...g,
-            gems: [
-              ...g.gems,
-              {
-                nameSpec: gemName.trim(),
-                level: 20,
-                quality: 0,
-                enabled: true,
-                count: 1,
-              },
-            ],
-          }
-        : g,
-    );
-    await pobSaveBuild({ ...pobActiveBuild, skillGroups: nextGroups }, { recalculate: true });
+    if (!gemName.trim()) return;
+    await saveBuildEdit((doc) => ({
+      ...doc,
+      skillGroups: doc.skillGroups.map((g, idx) =>
+        idx === groupIdx
+          ? {
+              ...g,
+              gems: [
+                ...g.gems,
+                {
+                  nameSpec: gemName.trim(),
+                  level: 20,
+                  quality: 0,
+                  enabled: true,
+                  count: 1,
+                },
+              ],
+            }
+          : g,
+      ),
+    }));
   };
 
   const handleToggleConfigFlag = async (key: string, value: boolean) => {
-    if (!pobActiveBuild) return;
-    const nextEntries = { ...pobActiveBuild.config.entries };
-    if (value) nextEntries[key] = true;
-    else delete nextEntries[key];
-    await pobSaveBuild(
-      { ...pobActiveBuild, config: { ...pobActiveBuild.config, entries: nextEntries } },
-      { recalculate: true },
-    );
+    await saveBuildEdit((doc) => {
+      const nextEntries = { ...doc.config.entries };
+      if (value) nextEntries[key] = true;
+      else delete nextEntries[key];
+      return { ...doc, config: { ...doc.config, entries: nextEntries } };
+    });
   };
+
+  const showSnapshotError = (err: unknown) =>
+    showToast(err instanceof Error ? err.message : 'Snapshot action failed.', 'warn');
 
   const handleSaveSnapshot = async () => {
     if (!pobActiveBuild) return;
-    const snap = await window.poetoolkit.pobSaveSnapshot(
-      pobActiveBuild.id,
-      snapshotLabel.trim() || undefined,
-    );
-    setSnapshotLabel('');
-    setSnapshots((prev) => [snap, ...prev]);
-    showToast(`Saved snapshot "${snap.label}"`, 'success');
+    try {
+      const snap = await window.poetoolkit.pobSaveSnapshot(
+        pobActiveBuild.id,
+        snapshotLabel.trim() || undefined,
+      );
+      setSnapshotLabel('');
+      if (snap.buildId === useToolkitStore.getState().pobActiveBuild?.id) {
+        setSnapshots((prev) => [snap, ...prev]);
+      }
+      showToast(`Saved snapshot "${snap.label}"`, 'success');
+    } catch (err) {
+      showSnapshotError(err);
+    }
   };
 
   const handleRestoreSnapshot = async (snapshotId: string) => {
     if (!pobActiveBuild) return;
-    await window.poetoolkit.pobRestoreSnapshot(pobActiveBuild.id, snapshotId);
-    showToast('Restored build snapshot', 'success');
+    try {
+      await window.poetoolkit.pobRestoreSnapshot(pobActiveBuild.id, snapshotId);
+      showToast('Restored build snapshot', 'success');
+    } catch (err) {
+      showSnapshotError(err);
+    }
   };
 
   const handleDeleteSnapshot = async (snapshotId: string) => {
-    await window.poetoolkit.pobDeleteSnapshot(snapshotId);
-    setSnapshots((prev) => prev.filter((s) => s.id !== snapshotId));
+    try {
+      await window.poetoolkit.pobDeleteSnapshot(snapshotId);
+      setSnapshots((prev) => prev.filter((s) => s.id !== snapshotId));
+    } catch (err) {
+      showSnapshotError(err);
+    }
   };
 
   return (
@@ -671,12 +706,9 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
           </select>
           <label className="flex items-center gap-1 text-[11px] text-zinc-400">
             Lv
-            <input
-              type="number"
-              min={1}
-              max={100}
+            <LevelInput
               value={newBuildLevel}
-              onChange={(e) => setNewBuildLevel(Math.max(1, Math.min(100, Number(e.target.value) || 1)))}
+              onCommit={setNewBuildLevel}
               className="w-14 rounded-lg border border-zinc-800 bg-obsidian-950 px-2 py-1 text-center font-mono text-xs text-zinc-100"
             />
           </label>
@@ -859,10 +891,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                     onChange={(e) => {
                       const nextIdx = Number(e.target.value);
                       if (Number.isInteger(nextIdx) && nextIdx >= 0) {
-                        void pobSaveBuild(
-                          { ...pobActiveBuild, activeSpecIndex: nextIdx },
-                          { recalculate: true },
-                        );
+                        void saveBuildEdit((doc) => ({ ...doc, activeSpecIndex: nextIdx }));
                       }
                     }}
                     className="max-w-[140px] truncate bg-transparent text-[10px] font-semibold text-sky-200 focus:outline-none"
@@ -973,7 +1002,8 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                             buildId: pobActiveBuild.id,
                             slot: pasteItemSlot,
                             rawOrPobItemText: pasteItemText,
-                          }).then(() => {
+                          }).then((ok) => {
+                            if (!ok) return;
                             setPasteItemSlot(null);
                             setPasteItemText('');
                           })
@@ -1161,7 +1191,22 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                     </button>
                   </div>
                   <div className="min-h-0 flex-1">
-                    {pobTreeLoading || !pobTreeGraph ? (
+                    {pobTreeError && !pobTreeLoading && !pobTreeGraph ? (
+                      <div
+                        role="alert"
+                        className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-red-200"
+                      >
+                        {pobTreeError}
+                        <button
+                          type="button"
+                          onClick={() => void pobLoadTreeGraph()}
+                          className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-obsidian-950 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:border-amber-500/50 hover:text-amber-200"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          Retry
+                        </button>
+                      </div>
+                    ) : pobTreeLoading || !pobTreeGraph ? (
                       <div className="flex h-full items-center justify-center gap-2 text-xs text-zinc-400">
                         <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
                         Loading upstream TreeData...
@@ -1178,11 +1223,6 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                         buildId={pobActiveBuild.id}
                         searchQuery={treeSearch}
                         focusTarget={treeFocus}
-                        onCopyNodeName={(name) =>
-                          void window.poetoolkit
-                            .copyText(name)
-                            .then(() => showToast(`Copied "${name}" for Ctrl+F`, 'success'))
-                        }
                         onEditTree={(edit) => void pobEditPassiveTree(pobActiveBuild.id, edit)}
                       />
                     )}
@@ -1324,13 +1364,13 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                                 type="checkbox"
                                 checked={group.enabled}
                                 onChange={(e) => {
-                                  const next = pobActiveBuild.skillGroups.map((sg, i) =>
-                                    i === gIdx ? { ...sg, enabled: e.target.checked } : sg,
-                                  );
-                                  void pobSaveBuild(
-                                    { ...pobActiveBuild, skillGroups: next },
-                                    { recalculate: true },
-                                  );
+                                  const enabled = e.target.checked;
+                                  void saveBuildEdit((doc) => ({
+                                    ...doc,
+                                    skillGroups: doc.skillGroups.map((sg, i) =>
+                                      i === gIdx ? { ...sg, enabled } : sg,
+                                    ),
+                                  }));
                                 }}
                                 className="h-3.5 w-3.5 accent-amber-500"
                               />
@@ -1348,10 +1388,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    void pobSaveBuild(
-                                      { ...pobActiveBuild, mainSocketGroup: gIdx + 1 },
-                                      { recalculate: true },
-                                    )
+                                    void saveBuildEdit((doc) => ({ ...doc, mainSocketGroup: gIdx + 1 }))
                                   }
                                   className="rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:border-amber-500/50 hover:text-amber-200"
                                 >
@@ -1361,20 +1398,16 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                               <button
                                 aria-label={`Remove skill group ${gIdx + 1}`}
                                 type="button"
-                                onClick={() => {
-                                  const next = pobActiveBuild.skillGroups.filter((_, i) => i !== gIdx);
-                                  void pobSaveBuild(
-                                    {
-                                      ...pobActiveBuild,
+                                onClick={() =>
+                                  void saveBuildEdit((doc) => {
+                                    const next = doc.skillGroups.filter((_, i) => i !== gIdx);
+                                    return {
+                                      ...doc,
                                       skillGroups: next,
-                                      mainSocketGroup: Math.max(
-                                        1,
-                                        Math.min(pobActiveBuild.mainSocketGroup, next.length || 1),
-                                      ),
-                                    },
-                                    { recalculate: true },
-                                  );
-                                }}
+                                      mainSocketGroup: Math.max(1, Math.min(doc.mainSocketGroup, next.length || 1)),
+                                    };
+                                  })
+                                }
                                 className="rounded p-1 text-zinc-500 hover:text-red-300"
                               >
                                 <Trash2 className="h-3 w-3" />
@@ -1393,20 +1426,18 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                                     type="checkbox"
                                     checked={gem.enabled}
                                     onChange={(e) => {
-                                      const next = pobActiveBuild.skillGroups.map((sg, i) =>
-                                        i === gIdx
-                                          ? {
-                                              ...sg,
-                                              gems: sg.gems.map((gm, j) =>
-                                                j === gemIdx ? { ...gm, enabled: e.target.checked } : gm,
-                                              ),
-                                            }
-                                          : sg,
-                                      );
-                                      void pobSaveBuild(
-                                        { ...pobActiveBuild, skillGroups: next },
-                                        { recalculate: true },
-                                      );
+                                      const enabled = e.target.checked;
+                                      void saveBuildEdit((doc) => ({
+                                        ...doc,
+                                        skillGroups: doc.skillGroups.map((sg, i) =>
+                                          i === gIdx
+                                            ? {
+                                                ...sg,
+                                                gems: sg.gems.map((gm, j) => (j === gemIdx ? { ...gm, enabled } : gm)),
+                                              }
+                                            : sg,
+                                        ),
+                                      }));
                                     }}
                                     className="h-3 w-3 accent-amber-500"
                                   />
@@ -1437,18 +1468,10 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                     <select
                       aria-label="Enemy boss type"
                       value={pobActiveBuild.config.enemyIsBoss}
-                      onChange={(e) =>
-                        void pobSaveBuild(
-                          {
-                            ...pobActiveBuild,
-                            config: {
-                              ...pobActiveBuild.config,
-                              enemyIsBoss: e.target.value as 'None' | 'Boss' | 'Pinnacle',
-                            },
-                          },
-                          { recalculate: true },
-                        )
-                      }
+                      onChange={(e) => {
+                        const enemyIsBoss = e.target.value as 'None' | 'Boss' | 'Pinnacle';
+                        void saveBuildEdit((doc) => ({ ...doc, config: { ...doc.config, enemyIsBoss } }));
+                      }}
                       className="w-full rounded-lg border border-zinc-700 bg-obsidian-950 px-2.5 py-1.5 text-xs text-zinc-100"
                     >
                       <option value="None">Standard Monster</option>
@@ -1596,30 +1619,22 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                         </option>
                       ))}
                     </select>
-                    <input
+                    <DraftInput
                       aria-label="Ascendancy"
                       value={pobActiveBuild.ascendancyName}
-                      onChange={(e) =>
+                      onCommit={(text) =>
                         void pobUpdatePassives({
                           buildId: pobActiveBuild.id,
-                          ascendancyName: e.target.value || 'None',
+                          ascendancyName: text.trim() || 'None',
                         })
                       }
                       placeholder="Ascendancy"
                       className="rounded-lg border border-zinc-800 bg-obsidian-950 px-2 py-1 text-xs text-zinc-100"
                     />
-                    <input
+                    <LevelInput
                       aria-label="Character level"
-                      type="number"
-                      min={1}
-                      max={100}
                       value={pobActiveBuild.level}
-                      onChange={(e) =>
-                        void pobUpdatePassives({
-                          buildId: pobActiveBuild.id,
-                          level: Math.max(1, Math.min(100, Number(e.target.value) || 1)),
-                        })
-                      }
+                      onCommit={(level) => void pobUpdatePassives({ buildId: pobActiveBuild.id, level })}
                       className="rounded-lg border border-zinc-800 bg-obsidian-950 px-2 py-1 font-mono text-xs text-zinc-100"
                     />
                   </div>
@@ -1630,10 +1645,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                     onChange={(e) => setNotesDraft(e.target.value)}
                     onBlur={() => {
                       if (notesDraft !== pobActiveBuild.notes) {
-                        void pobSaveBuild(
-                          { ...pobActiveBuild, notes: notesDraft },
-                          { recalculate: false },
-                        );
+                        void saveBuildEdit((doc) => ({ ...doc, notes: notesDraft }), { recalculate: false });
                       }
                     }}
                     placeholder="Leveling notes, gem swap reminders, crafting goals..."
