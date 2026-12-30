@@ -276,6 +276,55 @@ describe('WindowsInputHookAdapter', () => {
     adapter.dispose();
   });
 
+  it('taps F24 before a hotkey action only while the game has focus', async () => {
+    const keyMap = { F9: 67, F24: 107 };
+    const emitter = new EventEmitter();
+    const calls: string[] = [];
+    let gameFocused = true;
+    const adapter = new WindowsInputHookAdapter({
+      UiohookKey: keyMap,
+      uIOhook: {
+        start: vi.fn(),
+        stop: vi.fn(),
+        on: (ev, fn) => emitter.on(ev, fn),
+        off: (ev, fn) => emitter.off(ev, fn),
+        keyTap: (code) => calls.push(`tap:${code}`),
+      },
+    });
+    await adapter.start({
+      globalShortcut: { register: vi.fn(() => true), unregisterAll: vi.fn() },
+      isGameFocused: () => gameFocused,
+      isCompanionMode: () => false,
+    });
+    const bind = () =>
+      adapter.setBindings(
+        [{ action: 'toggleOverlayMode', accelerator: 'Shift+F9', requireGameFocus: false }],
+        (action) => calls.push(action),
+      );
+    const press = { keycode: keyMap.F9, ctrlKey: false, altKey: false, shiftKey: true, metaKey: false };
+    bind();
+    emitter.emit('keydown', press);
+    expect(calls).toEqual(['tap:107', 'toggleOverlayMode']);
+
+    adapter.dispose();
+    calls.length = 0;
+    gameFocused = false;
+    vi.useFakeTimers({ now: Date.now() + 1000 });
+    try {
+      await adapter.start({
+        globalShortcut: { register: vi.fn(() => true), unregisterAll: vi.fn() },
+        isGameFocused: () => gameFocused,
+        isCompanionMode: () => false,
+      });
+      bind();
+      emitter.emit('keydown', press);
+      expect(calls).toEqual(['toggleOverlayMode']);
+    } finally {
+      vi.useRealTimers();
+    }
+    adapter.dispose();
+  });
+
   it('falls back to Ctrl+C when Ctrl+Alt+C yields no clipboard change', async () => {
     const keyMap = { C: 46, Ctrl: 29, Alt: 56 };
     let clipText = 'old';

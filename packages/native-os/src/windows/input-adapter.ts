@@ -199,6 +199,7 @@ export class WindowsInputHookAdapter implements IInputHookAdapter {
               gameFocused: this.isGameFocused(),
             });
 
+            this.claimForegroundRight();
             onTrigger(binding.action);
             return;
           }
@@ -223,6 +224,17 @@ export class WindowsInputHookAdapter implements IInputHookAdapter {
         // Ignore invalid/colliding accelerators rather than crashing
       }
     }
+  }
+
+  /**
+   * Lets the overlay take keyboard focus from the game. Windows refuses `SetForegroundWindow` from
+   * a process that neither owns the foreground window nor produced the latest input, and a hotkey
+   * seen through the `uiohook` hook counts as the game's input. Tapping F24 from this process
+   * satisfies the rule; the game has no binding for it.
+   */
+  private claimForegroundRight(): void {
+    const f24 = this.uiohook?.UiohookKey.F24;
+    if (f24 !== undefined && this.isGameFocused()) this.uiohook?.uIOhook.keyTap?.(f24);
   }
 
   private async pressComboSpaced(key: number, modifiers: number[]): Promise<void> {
