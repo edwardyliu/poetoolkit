@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parsePoE2Item } from '../item-parser/parser.js';
-import { createBlankPobBuild, parsePobXml } from './codec.js';
+import { createBlankPobBuild, parsePobXml, serializePobXml } from './codec.js';
 import { exportPobBuildToInGameJson } from './ingame-build-codec.js';
 import { normalizeClipboardItemForPob, parsePobItemDetails } from './item-converter.js';
 
@@ -70,5 +70,44 @@ describe('hostile build and item text', () => {
     let json = '';
     expect(timed(() => { json = JSON.stringify(exportPobBuildToInGameJson(doc, {})); })).toBeLessThan(250);
     expect(json).toContain('maximum Life');
+  });
+
+  const gemWith = (attrs: string, children = '') =>
+    wrap(`<Skills><Skill><Gem nameSpec="Spark" ${attrs}>${children}</Gem></Skill></Skills>`);
+
+  it('drops kept attributes whose name could replace another field', () => {
+    // Upstream's XML reader takes the letters before "=", so it would read x-level as level.
+    const doc = parsePobXml(
+      gemWith('level="5" x-level="40" a.level="40" constructor="1" toString="1" __proto__="1" skillPart="2"'),
+    );
+    expect(doc.skillGroups[0].gems[0].extraAttrs).toEqual({ skillPart: '2' });
+  });
+
+  it('escapes and balances kept XML', () => {
+    const note = `note='"/&gt;&lt;Gem nameSpec="Evil"/&gt;'`;
+    const child = `<a b='"'>x</SkillSet><open></a><c>&lt;Skill/&gt;</c>`;
+    const xml = serializePobXml(parsePobXml(gemWith(note, child)));
+    expect(xml.match(/<Gem /g)).toHaveLength(1);
+    expect(xml).toContain('<a b="&quot;">x<open/></a><c>&lt;Skill/&gt;</c></Gem>');
+    expect(xml.match(/<\/SkillSet>/g)).toHaveLength(1);
+    expect(serializePobXml(parsePobXml(xml))).toBe(xml);
+  });
+
+  it('rejects oversized kept data quickly', () => {
+    const many = Array.from({ length: 200_000 }, (_, i) => `a${i}="1"`).join(' ');
+    const deep = '<x>'.repeat(200) + `<y/>${"'".repeat(1_000_000)}` + '</x>'.repeat(200);
+    const hostile = [
+      gemWith(many),
+      gemWith(`note="${'x'.repeat(10_001)}"`),
+      gemWith(`${'n'.repeat(300_000)}="1"`),
+      gemWith('', '<StatSetIndex/>'.repeat(501)),
+      gemWith('', '<StatSetIndex/>'.repeat(200_000)),
+      gemWith('', deep),
+      wrap(`<Skills><Skill>${`<Gem nameSpec="S" ${many.slice(0, 900)}/>`.repeat(10_000)}</Skill></Skills>`),
+      `<PathOfBuilding2><Build>${'<Spectre id="x"/>'.repeat(100_000)}</Build></PathOfBuilding2>`,
+    ];
+    for (const xml of hostile) {
+      expect(timed(() => expect(() => parsePobXml(xml)).toThrow())).toBeLessThan(1_000);
+    }
   });
 });

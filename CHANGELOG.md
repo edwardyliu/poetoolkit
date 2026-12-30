@@ -94,6 +94,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Price check: changing the league clears the old listings and updates the links and estimate, and automatic search runs once per captured item instead of each time the overlay opens.
 - Running from source: `npm run dev` works right after `npm install`.
 - Exporting a shared PoB build with an oversized item line to a `.build` file no longer freezes the app.
+- Imported PoB builds keep the chosen skill mode, stages, weapon sets, gem corruption, Spectres and Beast companions, so their results match desktop PoB. Import a saved build again to restore them.
+- PoB migration guide: comparing two stages now lists their gem and gear changes, and gems you changed in the PoB panel are used.
+- Attribute choices on passive nodes are kept when an exported in-game `.build` file is imported again.
+- Price check: Uniques that share a name, such as Grand Spectrum, show the price of their own base type, or no instant price when it is unknown.
+- Price check: a hybrid modifier counts as one prefix or suffix, so the open affix count and grade are correct.
+- Price check: items worth less than 0.05 Exalted no longer show a price of 0.
+- Price check: unidentified Uniques are searched by base type, so the results cover every Unique on that base.
+- Price check: flavour text of corrupted or priced Uniques is no longer listed as modifiers, catalyst quality is read, and modifiers marked "Unscalable Value" can be searched.
+- Codex: campaign rewards no longer mention the removed Cruel difficulty, and the Valley of the Titans reward is up to date.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

@@ -268,11 +268,18 @@ interface XmlElementNode {
   rawXml: string;
 }
 
+/** Far above any real element, and low enough that a crafted one cannot stall the app. */
+const MAX_XML_ATTRIBUTES = 256;
+
 function parseXmlAttributes(rawAttrs: string): Record<string, string> {
   const attrs: Record<string, string> = {};
   const attrRe = /(?<![\w:.-])([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
   let match: RegExpExecArray | null;
+  let count = 0;
   while ((match = attrRe.exec(rawAttrs)) !== null) {
+    if (++count > MAX_XML_ATTRIBUTES) {
+      throw new Error('Invalid PoB XML: too many attributes on one element.');
+    }
     attrs[match[1]] = unescapeXml(match[2] ?? match[3] ?? '');
   }
   return attrs;
@@ -364,6 +371,53 @@ function parseXmlTree(xmlInput: string): XmlElementNode | null {
   }
 
   return root;
+}
+
+/**
+ * Attributes {@link serializePobXml} writes itself, and older ones that upstream would let override
+ * them (`active` for `enabled`, a group's `skillPart` for that of its first gem).
+ */
+const GEM_ATTRS = ['nameSpec', 'skillId', 'gemId', 'variantId', 'level', 'quality', 'enabled', 'count'];
+const SKILL_ATTRS = [
+  'label',
+  'slot',
+  'source',
+  'enabled',
+  'active',
+  'includeInFullDPS',
+  'includeInFullDps',
+  'mainActiveSkill',
+  'skillPart',
+];
+const ITEM_SET_ATTRS = ['id', 'title'];
+
+/** Children of `<Build>` that are input; the others are results that desktop PoB cached. */
+const BUILD_INPUT_TAGS = ['Spectre', 'BeastCompanion', 'TimelessData'];
+
+/** Rebuilds an element from its parsed form, so kept XML is balanced and escaped whatever was imported. */
+function renderXmlNode(node: XmlElementNode): string {
+  let body = escapeXml(node.text.trim());
+  for (const child of node.children) body += renderXmlNode(child);
+  const open = `<${node.tag}${renderExtraAttrs(node.attrs)}`;
+  return body ? `${open}>${body}</${node.tag}>` : `${open}/>`;
+}
+
+function renderExtraAttrs(attrs: Record<string, string> = {}): string {
+  let out = '';
+  for (const [name, value] of Object.entries(attrs)) out += ` ${name}="${escapeXml(value)}"`;
+  return out;
+}
+
+/** Attributes the document model has no field for. Upstream would read `x-level` as `level`. */
+function collectExtraAttrs(node: XmlElementNode, known: string[]): Record<string, string> | undefined {
+  const extra = Object.entries(node.attrs).filter(
+    ([name]) => /^[A-Za-z][A-Za-z0-9]*$/.test(name) && !known.includes(name) && !(name in Object.prototype),
+  );
+  return extra.length > 0 ? Object.fromEntries(extra) : undefined;
+}
+
+function renderNodes(nodes: XmlElementNode[]): string[] | undefined {
+  return nodes.length > 0 ? nodes.map(renderXmlNode) : undefined;
 }
 
 function parseIntList(csv?: string): number[] {
@@ -520,6 +574,7 @@ export function parsePobXml(
   const nowMs = options?.nowMs ?? Date.now();
   const knownTopTags = new Set(['Build', 'Tree', 'Items', 'Skills', 'Config', 'Notes']);
   const passthroughXml: string[] = [];
+  let buildXml: string[] | undefined;
 
   let className = 'Ranger';
   let ascendancyName = 'None';
@@ -557,6 +612,8 @@ export function parsePobXml(
           quality: Math.min(30, Math.max(0, Number(gemEl.attrs.quality) || 0)),
           enabled: parseBoolAttr(gemEl.attrs.enabled, true),
           count: Math.min(100, Math.max(1, Number(gemEl.attrs.count) || 1)),
+          extraAttrs: collectExtraAttrs(gemEl, GEM_ATTRS),
+          extraXml: renderNodes(gemEl.children),
         });
       }
       out.push({
@@ -567,6 +624,7 @@ export function parsePobXml(
         includeInFullDps: parseBoolAttr(skillEl.attrs.includeInFullDPS ?? skillEl.attrs.includeInFullDps, false),
         mainActiveSkill: Math.max(1, Number(skillEl.attrs.mainActiveSkill) || 1),
         gems,
+        extraAttrs: collectExtraAttrs(skillEl, SKILL_ATTRS),
       });
     }
     return out;
@@ -589,6 +647,7 @@ export function parsePobXml(
       if (Number.isInteger(parsedMain) && parsedMain >= 1) {
         mainSocketGroup = parsedMain;
       }
+      buildXml = renderNodes(child.children.filter((c) => BUILD_INPUT_TAGS.includes(c.tag)));
     } else if (child.tag === 'Notes') {
       notes = child.text.trim();
     } else if (child.tag === 'Tree') {
@@ -714,6 +773,8 @@ export function parsePobXml(
             title: itemChild.attrs.title || `Set ${setId}`,
             slots,
             activeSlots: Object.keys(activeSlots).length > 0 ? activeSlots : undefined,
+            extraAttrs: collectExtraAttrs(itemChild, ITEM_SET_ATTRS),
+            extraXml: renderNodes(itemChild.children.filter((c) => c.tag !== 'Slot')),
           });
         } else if (itemChild.tag === 'Slot' && itemChild.attrs.name) {
           if (itemChild.attrs.itemId) {
@@ -841,6 +902,7 @@ export function parsePobXml(
       entries: configEntries,
       ...configSet,
     },
+    buildXml,
     passthroughXml,
     createdAtMs: nowMs,
     updatedAtMs: nowMs,
@@ -860,9 +922,11 @@ export function serializePobXml(doc: PobBuildDocument): string {
   lines.push('<PathOfBuilding2>');
 
   const activeSpec = doc.treeSpecs[doc.activeSpecIndex] ?? doc.treeSpecs[0];
+  const buildXml = doc.buildXml ?? [];
   lines.push(
-    `\t<Build level="${doc.level}" targetVersion="0_1" className="${escapeXml(doc.className)}" ascendClassName="${escapeXml(doc.ascendancyName)}" mainSocketGroup="${doc.mainSocketGroup}"/>`,
+    `\t<Build level="${doc.level}" targetVersion="0_1" className="${escapeXml(doc.className)}" ascendClassName="${escapeXml(doc.ascendancyName)}" mainSocketGroup="${doc.mainSocketGroup}"${buildXml.length > 0 ? '' : '/'}>`,
   );
+  if (buildXml.length > 0) lines.push(...buildXml.map((raw) => `\t\t${raw}`), '\t</Build>');
 
   // <Tree>
   lines.push(`\t<Tree activeSpec="${doc.activeSpecIndex + 1}">`);
@@ -933,9 +997,10 @@ export function serializePobXml(doc: PobBuildDocument): string {
     const varAttr = item.variant ? ` variant="${escapeXml(item.variant)}"` : '';
     lines.push(`\t\t<Item id="${item.id}"${varAttr}>\n${escapeXml(item.rawText.trim())}\n\t\t</Item>`);
   }
-  const sets = doc.itemSets.length > 0 ? doc.itemSets : [{ id: 1, title: 'Default', slots: {} }];
+  const sets: PobItemSet[] =
+    doc.itemSets.length > 0 ? doc.itemSets : [{ id: 1, title: 'Default', slots: {} }];
   for (const set of sets) {
-    lines.push(`\t\t<ItemSet id="${set.id}" title="${escapeXml(set.title)}">`);
+    lines.push(`\t\t<ItemSet id="${set.id}" title="${escapeXml(set.title)}"${renderExtraAttrs(set.extraAttrs)}>`);
     const slotNames = new Set<string>([
       ...Object.keys(set.slots),
       ...Object.keys(set.activeSlots ?? {}),
@@ -948,6 +1013,7 @@ export function serializePobXml(doc: PobBuildDocument): string {
       if (isActive) parts.push('active="true"');
       lines.push(`\t\t\t<Slot ${parts.join(' ')}/>`);
     }
+    for (const raw of set.extraXml ?? []) lines.push(`\t\t\t${raw}`);
     lines.push('\t\t</ItemSet>');
   }
   lines.push('\t</Items>');
@@ -973,7 +1039,7 @@ export function serializePobXml(doc: PobBuildDocument): string {
       if (group.slot) attrs.push(`slot="${escapeXml(group.slot)}"`);
       if (group.label) attrs.push(`label="${escapeXml(group.label)}"`);
       if (group.source) attrs.push(`source="${escapeXml(group.source)}"`);
-      lines.push(`\t\t\t<Skill ${attrs.join(' ')}>`);
+      lines.push(`\t\t\t<Skill ${attrs.join(' ')}${renderExtraAttrs(group.extraAttrs)}>`);
       for (const gem of group.gems) {
         const gemAttrs = [
           `nameSpec="${escapeXml(gem.nameSpec)}"`,
@@ -985,7 +1051,8 @@ export function serializePobXml(doc: PobBuildDocument): string {
         if (gem.skillId) gemAttrs.push(`skillId="${escapeXml(gem.skillId)}"`);
         if (gem.gemId) gemAttrs.push(`gemId="${escapeXml(gem.gemId)}"`);
         if (gem.variantId) gemAttrs.push(`variantId="${escapeXml(gem.variantId)}"`);
-        lines.push(`\t\t\t\t<Gem ${gemAttrs.join(' ')}/>`);
+        const gemTag = `\t\t\t\t<Gem ${gemAttrs.join(' ')}${renderExtraAttrs(gem.extraAttrs)}`;
+        lines.push(gem.extraXml ? `${gemTag}>${gem.extraXml.join('')}</Gem>` : `${gemTag}/>`);
       }
       lines.push('\t\t\t</Skill>');
     }

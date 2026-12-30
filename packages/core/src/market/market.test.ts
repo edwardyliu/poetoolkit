@@ -708,4 +708,28 @@ Spirit: 100`)!;
     const physMod = bow.mods.find((m) => m.template.includes('Physical Damage'))!;
     expect(client.matchTradeStat(physMod)?.id).toBe('explicit.stat_1509134228');
   });
+
+  it('searches an unidentified Unique by base type instead of name', () => {
+    const client = new Trade2Client(async () => {
+      throw new Error('offline');
+    });
+    const item = parsePoE2Item(
+      'Item Class: Belts\nRarity: Unique\nSuperior Utility Belt\n--------\nItem Level: 80\n--------\nUnidentified',
+    )!;
+    const queryOf = () =>
+      client.buildQueryPayload({ item, league: 'Standard' }).query as Record<string, unknown>;
+
+    client.hydrateItemRegistryCache([{ type: 'Utility Belt', groupId: 'accessory' }]);
+    expect(queryOf()).toMatchObject({
+      type: 'Utility Belt',
+      filters: { type_filters: { filters: { rarity: { option: 'unique' } } } },
+    });
+    expect(queryOf()).not.toHaveProperty('name');
+
+    // An unknown base falls back to the item category
+    client.hydrateItemRegistryCache([{ type: 'Heavy Belt', groupId: 'accessory' }]);
+    expect(queryOf()).toMatchObject({
+      filters: { type_filters: { filters: { category: { option: 'accessory.belt' } } } },
+    });
+  });
 });

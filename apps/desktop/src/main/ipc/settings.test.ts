@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AppSettings } from '@poetoolkit/core';
 import { dialog, invokeIpc, resetElectronMock } from '../testing/electron-mock.js';
-import { createTestContext, type TestContext } from '../testing/fake-context.js';
+import { createTestContext, economySnapshot, type TestContext } from '../testing/fake-context.js';
 import { registerSettingsHandlers } from './settings.js';
 import { registerSystemHandlers } from './system.js';
 
@@ -48,4 +48,17 @@ it('does not let settings:update change plugin configs', async () => {
   const before = t.ctx.settings.get().plugins;
   await invokeIpc('settings:update', { plugins: { pob: { enabled: true, config: { buildPlannerDirOverride: 'x' } } } });
   expect(t.ctx.settings.get().plugins).toEqual(before);
+});
+
+it('sends the newest settings once the prices of a new league arrive', async () => {
+  let finish = () => {};
+  t.services.economy.refresh.mockImplementationOnce(
+    (league: string) => new Promise((resolve) => { finish = () => resolve(economySnapshot(league)); }),
+  );
+  await invokeIpc('settings:update', { league: 'Standard' });
+  await invokeIpc('settings:update', { overlayOpacity: 0.5 });
+  finish();
+  await vi.waitFor(() => expect(t.sent().map(([channel]) => channel)).toContain('event:leagueSync'));
+  const [, payload] = t.sent().find(([channel]) => channel === 'event:leagueSync')! as [string, { settings: AppSettings }];
+  expect(payload.settings.overlayOpacity).toBe(0.5);
 });
