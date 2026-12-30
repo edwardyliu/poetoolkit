@@ -297,7 +297,9 @@ export function parsePobItemDetails(
   let quality: number | undefined;
   let sockets: string | undefined;
   let corrupted = false;
-  let selectedVariant = Number(options?.variant) || 1;
+  // Like upstream, an item that names no variant uses its last one, which is the current version.
+  const variantCount = lines.filter((line) => line.startsWith('Variant:')).length;
+  let selectedVariant = Number(options?.variant) || variantCount;
   let declaredPrefixCount = 0;
   let declaredSuffixCount = 0;
   let implicitsCount: number | null = null;
@@ -318,6 +320,8 @@ export function parsePobItemDetails(
       if (Number.isInteger(v) && v >= 1) selectedVariant = v;
     }
   }
+  if (variantCount > 0) selectedVariant = Math.min(selectedVariant, variantCount);
+  selectedVariant = Math.max(selectedVariant, 1);
 
   let headerEnded = false;
   let inModsSection = false;
@@ -471,7 +475,7 @@ export function parsePobItemDetails(
       }
       if (matchedProp) continue;
 
-      if (!headerEnded && titles.length < 2) {
+      if (!headerEnded && titles.length < 2 && !rawLine.includes(':')) {
         titles.push(rawLine);
         continue;
       }
@@ -509,6 +513,7 @@ export function parsePobItemDetails(
 
     // Wait: if we haven't seen `Implicits:` and haven't passed a divider yet, treat remaining unknown key:value lines as header
     if (!inModsSection && dividerCount === 0 && /^[A-Za-z][A-Za-z0-9 ]+:\s*/.test(rawLine)) {
+      headerEnded = true;
       continue;
     }
 

@@ -363,4 +363,33 @@ Item Level: 80
     expect(details.quality).toBe(20);
     expect(JSON.stringify(details)).not.toContain('Life Modifiers');
   });
+
+  it('reads the name of an item the character cannot use', () => {
+    const text =
+      'Item Class: Bows\nRarity: Rare\nYou cannot use this item. Its stats will be ignored\n--------\nDoom Fletch\nDualstring Bow\n--------\nItem Level: 80\n--------\n+50 to maximum Life';
+    expect(parsePobItemDetails(text)).toMatchObject({ name: 'Doom Fletch', baseType: 'Dualstring Bow', otherExplicits: [] });
+    expect(normalizeClipboardItemForPob(text)).toMatch(/^Item Class: Bows\nRarity: Rare\nDoom Fletch\nDualstring Bow\n/);
+  });
+
+  it('does not read a property line as the base type', () => {
+    for (const property of ['Charm Slots: 1', 'Base Type Id: Metadata/Items/Belts/Belt1', 'Runic Ward: 20']) {
+      const details = parsePobItemDetails(`Rarity: MAGIC\nHeavy Belt of X\n${property}\nImplicits: 0\n+50 to maximum Life`);
+      expect(details.baseType).toBe('Heavy Belt of X');
+      expect(details.prefixes.map((m) => m.text)).toEqual(['+50 to maximum Life']);
+    }
+  });
+
+  it('uses the last variant unless another one is selected, like upstream', () => {
+    const life = (selected: string, variant?: string) =>
+      parsePobItemDetails(
+        `Rarity: UNIQUE\nBramblejack\nRusted Cuirass\n${selected}Variant: Pre 0.1.1\nVariant: Current\nImplicits: 0\n{variant:1}+100 to maximum Life\n{variant:2}+50 to maximum Life`,
+        { variant },
+      ).uniqueMods.map((m) => m.text);
+    const [old, current] = [['+100 to maximum Life'], ['+50 to maximum Life']];
+    expect(life('')).toEqual(current);
+    expect(life('', '1')).toEqual(old);
+    expect(life('Selected Variant: 1\n')).toEqual(old);
+    expect(life('Selected Variant: 9\n')).toEqual(current);
+    expect(life('', '9')).toEqual(current);
+  });
 });

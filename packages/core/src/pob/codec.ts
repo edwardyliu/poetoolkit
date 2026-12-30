@@ -462,20 +462,8 @@ function parseItemHeaderFromRawText(rawText: string): {
       rarity = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
     } else if (line.startsWith('Item Class:')) {
       itemClass = line.slice('Item Class:'.length).trim();
-    } else if (
-      line.startsWith('Unique ID:') ||
-      line.startsWith('Item Level:') ||
-      line.startsWith('Quality:') ||
-      line.startsWith('Sockets:') ||
-      line.startsWith('LevelReq:') ||
-      line.startsWith('Implicits:') ||
-      line.startsWith('Crafted:') ||
-      line.startsWith('Prefix:') ||
-      line.startsWith('Suffix:') ||
-      line.startsWith('Variant:') ||
-      line.startsWith('Selected Variant:') ||
-      line === '--------'
-    ) {
+    } else if (line === '--------' || line.includes(':')) {
+      // Properties such as `Armour: 100` follow the names, which never contain a colon.
       break;
     } else if (titles.length < 2) {
       titles.push(line);

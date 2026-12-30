@@ -502,4 +502,14 @@ Crimson Jewel
     expect(JSON.stringify(doc)).not.toMatch(/extraAttrs|extraXml|buildXml/);
     expect(xml).toMatch(/<Build [^>]*\/>/);
   });
+
+  it('does not read a property line as the base type of a magic item', () => {
+    const headerOf = (lines: string) =>
+      parsePobXml(`<PathOfBuilding2><Items><Item id="1">${lines}</Item></Items></PathOfBuilding2>`).items[0];
+    expect(headerOf('Rarity: MAGIC\nIron Greaves of the Lizard\nArmour: 100\nImplicits: 0').baseType).toBe(
+      'Iron Greaves of the Lizard',
+    );
+    // Items from an in-game .build file have a separate base line
+    expect(headerOf('Rarity: MAGIC\nIron Greaves of the Lizard\nIron Greaves\nImplicits: 0').baseType).toBe('Iron Greaves');
+  });
 });

@@ -105,6 +105,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Codex: campaign rewards no longer mention the removed Cruel difficulty, and the Valley of the Titans reward is up to date.
 - Price checks during a stash sync no longer cause a GGG lockout: both count toward the same limit, and a price check does not wait behind the sync.
 - Price checks, wiki links and PoB comparisons work for items your character cannot use. The game's warning line was read as the item's name.
+- Exported in-game `.build` files no longer list Path of Building settings such as `Rune: Iron Rune` or `Catalyst: Flesh` as item modifiers, which could push out real ones.
+- PoB builds: Magic and Normal items no longer show a property such as `Armour: 100` as their base type. Import a saved build again to correct it.
+- PoB gear view and migration guide: Uniques imported from an in-game `.build` file show their current modifiers instead of an old version's.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

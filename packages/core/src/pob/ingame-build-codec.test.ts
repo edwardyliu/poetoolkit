@@ -687,6 +687,19 @@ describe('PoE 2 native in-game Build Planner (.build) codec', () => {
     expect(markup).not.toContain('Life Modifiers');
   });
 
+  it('leaves Path of Building settings out of the exported item text', () => {
+    const settings =
+      'Armour: 100\nArmourBasePercentile: 0.5\nLeague: Dawn\nCatalyst: Flesh\nCatalystQuality: 20\nSockets: S S\nRune: Iron Rune\nRune: None\nRequires Class Warrior';
+    const markup = formatItemAdditionalTextMarkup({
+      id: 1,
+      name: 'Doom Shell',
+      baseType: 'Full Plate',
+      rarity: 'Rare',
+      rawText: `Rarity: Rare\nDoom Shell\nFull Plate\n${settings}\nImplicits: 1\n{rune}20% increased Armour\n+50 to maximum Life\nCorrupted`,
+    });
+    expect(markup.split('\n').slice(2)).toEqual(['<silver>{<i>{20% increased Armour}}', '<blue>{+50 to maximum Life}']);
+  });
+
   it('restores attribute choices from an exported .build file, per stage', () => {
     const base = makeSampleBuild();
     const doc = PobBuildDocumentSchema.parse({
