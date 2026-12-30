@@ -9,17 +9,33 @@ import type { AffixType, ItemRequirements, ModOrigin } from '../types/item.js';
 const MAX_ITEM_LINE_LENGTH = 1000;
 
 /**
- * Splits item text into trimmed lines with single spaces, and drops oversized lines. Item text can
- * come from a shared build, so a crafted line must not be able to stall a parser.
+ * Removes the game's "You cannot use this item. Its stats will be ignored" line. The game puts it in
+ * a section of its own above the item's name, so that section's divider goes too.
+ */
+function dropUnusableItemWarning(lines: string[]): string[] {
+  const at = lines.findIndex((line) => line === '--------' || line.startsWith('You cannot use this item'));
+  if (at < 0 || lines[at] === '--------') return lines;
+  const header = lines.slice(0, at);
+  const rest = lines.slice(at + 1);
+  const hasName = header.some((line) => line && !/^(?:Item Class|Rarity):/.test(line));
+  return [...header, ...(rest[0] === '--------' && !hasName ? rest.slice(1) : rest)];
+}
+
+/**
+ * Splits item text into trimmed lines with single spaces, and drops oversized lines and the warning
+ * for an item the character cannot use. Item text can come from a shared build, so a crafted line
+ * must not be able to stall a parser.
  *
  * @param rawText - Item text with any line endings.
  * @returns The lines, including empty ones.
  */
 export function splitItemLines(rawText: string): string[] {
-  return rawText
-    .split(/\r\n|\r|\n/)
-    .map((line) => line.replace(/\s+/g, ' ').trim())
-    .filter((line) => line.length <= MAX_ITEM_LINE_LENGTH);
+  return dropUnusableItemWarning(
+    rawText
+      .split(/\r\n|\r|\n/)
+      .map((line) => line.replace(/\s+/g, ' ').trim())
+      .filter((line) => line.length <= MAX_ITEM_LINE_LENGTH),
+  );
 }
 
 /** Quality line. A catalyst adds the modifiers it improves: `Quality (Life Modifiers): +20%`. */

@@ -279,4 +279,35 @@ describe('PoeNinjaEconomyService', () => {
       expect(economy.searchEntries('grand spectrum').map((e) => e.id)).toEqual(['1', '2']);
     }
   });
+
+  it('drops a slower download for a league that is no longer selected', async () => {
+    const price: Record<string, number> = { A: 1, B: 99 };
+    let online = true;
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const svc = new PoeNinjaEconomyService(async (url) => {
+      const params = new URL(url).searchParams;
+      const league = params.get('league')!;
+      if (league === 'B') await gate;
+      if (!online || params.get('type') !== 'Currency') return makeRes(false, online ? 404 : 503, {});
+      return makeRes(true, 200, { lines: [{ id: 'Chaos Orb', primaryValue: price[league] }] });
+    });
+    const slow = svc.refresh('B');
+    const slowAgain = svc.refresh('B');
+    const loaded = await svc.refresh('A');
+    release();
+    expect(await slow).toBe(loaded);
+    await slowAgain;
+    expect(svc.getSnapshot()).toBe(loaded);
+    expect(svc.lookupByName('Chaos Orb')?.primaryValue).toBe(1);
+
+    // The same when the outdated download fails, or when the new league's prices come from the cache
+    online = false;
+    const cachedA = svc.exportCache();
+    const failing = svc.refresh('B');
+    svc.hydrateCache(cachedA);
+    await failing;
+    expect(svc.getSnapshot()).toMatchObject({ league: 'A', source: 'poe.ninja' });
+    expect(svc.lookupByName('Chaos Orb')?.primaryValue).toBe(1);
+  });
 });

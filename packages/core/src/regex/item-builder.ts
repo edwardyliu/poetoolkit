@@ -93,7 +93,8 @@ export interface ItemRegexBuildInput {
 /** Bundled catalog of PoE 2 base items and slot filters for the builder's base picker. */
 export const POE2_BASE_ITEMS_CATALOG: PoE2BaseItemEntry[] = [
   // ---- Broad Equipment Slot Filters ----
-  // The leading space or class keeps out crossbows, quarterstaves, "Dualstring", and "Armour: 40" lines
+  // The text before a word keeps out crossbows, quarterstaves, "Dualstring", "Energy Shield", and
+  // armour properties and modifiers such as "Armour: 40", "+20 to Armour" or "Break Armour"
   { name: 'Any Boots', slot: 'boots', pattern: 'boots|greaves|shoes|slippers|sandals|leggings|sabatons', isSlotFilter: true, hint: 'All boot bases' },
   { name: 'Any Sceptre', slot: 'sceptre', pattern: 'sceptre', isSlotFilter: true, hint: 'Minion & Spirit sceptres' },
   { name: 'Any Bow', slot: 'bow', pattern: '[^s]bow', isSlotFilter: true, hint: 'All bow bases' },
@@ -106,10 +107,10 @@ export const POE2_BASE_ITEMS_CATALOG: PoE2BaseItemEntry[] = [
   { name: 'Any Ring', slot: 'jewellery', pattern: ' ring', isSlotFilter: true, hint: 'All ring bases' },
   { name: 'Any Belt', slot: 'jewellery', pattern: 'belt', isSlotFilter: true, hint: 'All belt bases' },
   { name: 'Any Helmet', slot: 'armour', pattern: 'helm|hood|circlet|crown|mask|cap|tiara|visor', isSlotFilter: true, hint: 'All helmet bases' },
-  { name: 'Any Body Armour', slot: 'armour', pattern: ' armour|robe|vest|coat|plate|cuirass|garb|brigandine|mantle|tunic|jacket|raiment', isSlotFilter: true, hint: 'All chest bases' },
+  { name: 'Any Body Armour', slot: 'armour', pattern: '(stard|bond|clad|rer|zer|tor|oic|ght|gue|rel) armour|robe|vest|coat|plate|cuirass|garb|brigandine|mantle|tunic|jacket|raiment', isSlotFilter: true, hint: 'All chest bases' },
   { name: 'Any Gloves', slot: 'armour', pattern: 'gloves|gauntlets|mitts|wraps|bracers|cuffs', isSlotFilter: true, hint: 'All glove bases' },
   { name: 'Any Quiver', slot: 'bow', pattern: 'quiver', isSlotFilter: true, hint: 'All quiver bases' },
-  { name: 'Any Shield / Buckler', slot: 'armour', pattern: 'shield|buckler|targe', isSlotFilter: true, hint: 'All shields & bucklers' },
+  { name: 'Any Shield / Buckler', slot: 'armour', pattern: '[^y] shield|buckler|targe', isSlotFilter: true, hint: 'All shields & bucklers' },
   { name: 'Waystone', slot: 'waystone', pattern: 'waystone', isSlotFilter: true, hint: 'Endgame Atlas Waystones' },
   { name: 'Precursor Tablet', slot: 'tablet', pattern: 'precursor', isSlotFilter: true, hint: 'Atlas Tower Tablets' },
 

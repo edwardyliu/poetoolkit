@@ -47,7 +47,7 @@ export interface HeaderMapLike {
 export interface RateLimitedRequestOptions {
   /** Endpoint family, for example `search` or `fetch`. GGG limits each one under its own policy. */
   scope: string;
-  /** Longest rate-limit wait in ms. When the wait is longer, the request is not sent. */
+  /** Longest total rate-limit wait in ms. When it would take longer, the request is not sent. */
   maxWaitMs: number;
 }
 
@@ -74,6 +74,8 @@ function parseTriples(raw: string | null | undefined): Array<[number, number, nu
  * Dynamic header-aware rate limiter for Grinding Gear Games' Trade2 API.
  * Parses `X-Rate-Limit-Rules`, `X-Rate-Limit-{Rule}`, `X-Rate-Limit-{Rule}-State`,
  * and `Retry-After` on every response to avoid triggering 429 penalties.
+ *
+ * GGG counts requests per IP address, so share one limiter between all clients of its API.
  */
 export class GggDynamicRateLimiter {
   /** `hits` holds the time each counted request was first seen, oldest first. */
@@ -93,21 +95,19 @@ export class GggDynamicRateLimiter {
    * or an active penalty/Retry-After cooldown is in effect.
    */
   async schedule<T>(task: () => Promise<T>): Promise<T> {
-    return this.enqueue(async () => {
-      await this.sleep(this.computeWaitMs(Date.now()));
-      return task();
-    });
+    return (await this.runWhenAllowed(task, Infinity))!.value;
   }
 
   /**
-   * Sends one request through the queue: waits for its policy, applies a 20 s timeout that starts
-   * when the request is sent, and reads the rate-limit headers before the next request may go.
+   * Sends one request when its policy allows it, applies a 20 s timeout that starts when the
+   * request is sent, and reads the rate-limit headers before the next request may go. A waiting
+   * request does not hold up others.
    *
    * @param fetcher - HTTP client.
    * @param url - Request URL.
    * @param init - Request options; `signal` is replaced by the timeout.
    * @param options - Endpoint family and longest acceptable wait.
-   * @returns The response, or a local HTTP 429 when the wait would exceed `maxWaitMs`.
+   * @returns The response, or a local HTTP 429 when the waits would add up to more than `maxWaitMs`.
    */
   async request(
     fetcher: FetchLike,
@@ -115,26 +115,48 @@ export class GggDynamicRateLimiter {
     init: Parameters<FetchLike>[1],
     options: RateLimitedRequestOptions,
   ): Promise<FetchResponseLike> {
-    return this.enqueue(async () => {
-      const waitMs = this.computeWaitMs(Date.now(), options.scope);
-      if (waitMs > options.maxWaitMs) {
-        return {
-          ok: false,
-          status: 429,
-          headers: { get: () => null },
-          json: async () => ({}),
-          text: async () => '',
-        };
+    const sent = await this.runWhenAllowed(
+      async () => {
+        const res = await fetcher(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        this.updateFromHeaders(res.headers, res.status, Date.now(), options.scope);
+        return res;
+      },
+      options.maxWaitMs,
+      options.scope,
+    );
+    return (
+      sent?.value ?? {
+        ok: false,
+        status: 429,
+        headers: { get: () => null },
+        json: async () => ({}),
+        text: async () => '',
       }
-      await this.sleep(waitMs);
-      const res = await fetcher(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-      this.updateFromHeaders(res.headers, res.status, Date.now(), options.scope);
-      return res;
-    });
+    );
   }
 
-  private async sleep(ms: number): Promise<void> {
-    if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
+  /**
+   * Runs the task in the queue once no wait is left. It sleeps outside the queue, so other requests
+   * can go first; the wait is computed again afterwards because they may have used the free slot.
+   * Returns `null` without running the task when the waits would exceed `maxWaitMs` in total.
+   */
+  private async runWhenAllowed<T>(
+    task: () => Promise<T>,
+    maxWaitMs: number,
+    scope?: string,
+  ): Promise<{ value: T } | null> {
+    let remainingMs = maxWaitMs;
+    for (;;) {
+      let waitMs = 0;
+      const done = await this.enqueue(async () => {
+        waitMs = this.computeWaitMs(Date.now(), scope);
+        return waitMs > 0 ? null : { value: await task() };
+      });
+      if (done) return done;
+      if (waitMs > remainingMs) return null;
+      remainingMs -= waitMs;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
   }
 
   private async enqueue<T>(task: () => Promise<T>): Promise<T> {
