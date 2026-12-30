@@ -40,6 +40,8 @@ export type FetchLike = (
 export interface EconomyPriceEntry {
   id: string;
   name: string;
+  /** Base type of a unique; uniques with one name can exist on several bases. */
+  baseType?: string;
   category: string;
   primaryValue: number;
   primaryCurrency: 'exalted' | 'divine' | 'chaos';
@@ -88,6 +90,12 @@ const POE2_STASH_CATEGORIES = [
 
 function normalizeKey(name: string): string {
   return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/** Key of a price: name plus base type, so uniques that share a name do not replace each other. */
+function entryKey(entry: Pick<EconomyPriceEntry, 'name' | 'baseType'>): string {
+  const base = normalizeKey(entry.baseType ?? '');
+  return base ? `${normalizeKey(entry.name)}|${base}` : normalizeKey(entry.name);
 }
 
 /** Trims float noise but keeps cheap items non-zero; callers round for display. */
@@ -159,6 +167,7 @@ interface NinjaStashItemResponse {
  */
 export class PoeNinjaEconomyService {
   private entriesByKey = new Map<string, EconomyPriceEntry>();
+  private entriesByName = new Map<string, EconomyPriceEntry[]>();
   private snapshot: EconomySnapshot = {
     league: 'Standard',
     updatedAtMs: 0,
@@ -171,11 +180,17 @@ export class PoeNinjaEconomyService {
     this.seedFallback();
   }
 
-  private seedFallback(): void {
-    this.entriesByKey.clear();
-    for (const entry of FALLBACK_ENTRIES) {
-      this.entriesByKey.set(normalizeKey(entry.name), entry);
+  private setEntries(entries: Iterable<EconomyPriceEntry>): void {
+    this.entriesByKey = new Map(Array.from(entries, (entry) => [entryKey(entry), entry]));
+    this.entriesByName = new Map();
+    for (const entry of this.entriesByKey.values()) {
+      const key = normalizeKey(entry.name);
+      this.entriesByName.set(key, [...(this.entriesByName.get(key) ?? []), entry]);
     }
+  }
+
+  private seedFallback(): void {
+    this.setEntries(FALLBACK_ENTRIES);
     this.snapshot = {
       league: this.snapshot.league,
       updatedAtMs: Date.now(),
@@ -270,7 +285,7 @@ export class PoeNinjaEconomyService {
             volume: line.volumePrimaryValue,
             source: 'poe.ninja',
           };
-          nextMap.set(normalizeKey(name), entry);
+          nextMap.set(entryKey(entry), entry);
           fetchedAny = true;
         }
       } catch (err) {
@@ -313,9 +328,10 @@ export class PoeNinjaEconomyService {
                 ? exaltedVal ?? 0
                 : chaosVal ?? 0;
 
-          nextMap.set(normalizeKey(line.name), {
+          const entry: EconomyPriceEntry = {
             id: String(line.id ?? line.name),
             name: line.name,
+            baseType: line.baseType || undefined,
             category,
             primaryValue: roundPrice(primaryValue),
             primaryCurrency,
@@ -327,7 +343,8 @@ export class PoeNinjaEconomyService {
             iconUrl: line.icon,
             volume: line.listingCount,
             source: 'poe.ninja',
-          });
+          };
+          nextMap.set(entryKey(entry), entry);
           fetchedAny = true;
         }
       } catch (err) {
@@ -346,7 +363,7 @@ export class PoeNinjaEconomyService {
           if (failedCategories.has(entry.category) && !nextMap.has(key)) nextMap.set(key, entry);
         }
       }
-      this.entriesByKey = nextMap;
+      this.setEntries(nextMap.values());
       const divineEntry = this.entriesByKey.get('divine orb');
       if (!divineToExalted && divineEntry?.exaltedValue) {
         divineToExalted = divineEntry.exaltedValue;
@@ -400,12 +417,7 @@ export class PoeNinjaEconomyService {
     if (!cached?.snapshot || !Array.isArray(cached.entries) || cached.entries.length === 0) {
       return false;
     }
-    this.entriesByKey.clear();
-    for (const entry of cached.entries) {
-      if (entry?.name) {
-        this.entriesByKey.set(normalizeKey(entry.name), entry);
-      }
-    }
+    this.setEntries(cached.entries.filter((entry) => entry?.name));
     this.snapshot = {
       ...cached.snapshot,
       entriesCount: this.entriesByKey.size,
@@ -417,15 +429,16 @@ export class PoeNinjaEconomyService {
    * Finds a price by item name (case- and punctuation-insensitive).
    *
    * @param name - Item name, for example `Divine Orb`.
+   * @returns The price, or `undefined` when there is none or when uniques on several base types
+   *   share the name.
    */
   lookupByName(name: string): EconomyPriceEntry | undefined {
-    const key = normalizeKey(name);
-    if (!key) return undefined;
-    return this.entriesByKey.get(key);
+    const matches = this.entriesByName.get(normalizeKey(name));
+    return matches?.length === 1 ? matches[0] : undefined;
   }
 
   /**
-   * Finds the instant price of a parsed item by name, then base type. Rare and Magic items have
+   * Finds the instant price of a parsed item by name and base type, then either one alone. Rare and Magic items have
    * no instant price (their value depends on affixes) and return `undefined`.
    *
    * @param item - Parsed item.
@@ -434,7 +447,11 @@ export class PoeNinjaEconomyService {
     if (item.rarity === 'Rare' || item.rarity === 'Magic') {
       return undefined;
     }
-    return this.lookupByName(item.name) ?? this.lookupByName(item.baseType);
+    return (
+      this.entriesByKey.get(entryKey(item)) ??
+      this.lookupByName(item.name) ??
+      this.lookupByName(item.baseType)
+    );
   }
 
   /**

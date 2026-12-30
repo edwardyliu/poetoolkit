@@ -77,6 +77,15 @@ describe('sanitizeDebugMeta & formatDebugLogLine', () => {
     });
   });
 
+  it('hides local paths inside error messages', () => {
+    const message = "ENOENT: no such file or directory, open 'C:\\Users\\Kim\\Client.txt'";
+    expect(sanitizeDebugMeta({ error: message, err: new Error("EACCES, mkdir '/Users/kim/x'") })).toEqual({
+      error: "ENOENT: no such file or directory, open '[path]'",
+      err: { name: 'Error', message: "EACCES, mkdir '[path]'" },
+    });
+    expect(sanitizeDebugMeta({ route: "'/api/trade2'" })).toEqual({ route: "'/api/trade2'" });
+  });
+
   it('formats single-line timestamped log entries consistently', () => {
     const line = formatDebugLogLine({
       timestampMs: new Date(2026, 11, 14, 9, 5, 7, 42).getTime(),

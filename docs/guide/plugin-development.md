@@ -13,6 +13,7 @@ type-checks it and `npm test` runs its tests, so the snippets below cannot go st
 ## Before you start
 
 - Install Node.js 22.12 or newer, run `npm install`, and check that `npm run dev` starts the app.
+  It builds `packages/*` once at the start, so restart it after changing files there.
 - Skim {doc}`architecture`, especially [the plugin model](architecture.md#the-plugin-model).
 - Know the two halves of every plugin:
 

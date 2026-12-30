@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Check, Copy, GitBranch, Sparkles, X } from 'lucide-react';
 import {
   buildTreeGraphIndex,
@@ -37,6 +37,7 @@ export function NextPassiveNodesHud() {
     pobTreeError,
     pobItemDelta,
     pobLevelUpPulse,
+    nextPassivesHudHidden,
     characterLevel,
     pobLoadTreeGraph,
     pobEditPassiveTree,
@@ -47,7 +48,6 @@ export function NextPassiveNodesHud() {
     showToast,
   } = useToolkitStore();
 
-  const [dismissed, setDismissed] = useState(false);
   const widgetRef = useRef<HTMLDivElement | null>(null);
   const capturingMouseRef = useRef(false);
   const postClickCooldownUntilRef = useRef(0);
@@ -63,13 +63,6 @@ export function NextPassiveNodesHud() {
       : undefined;
 
   const hasPlanData = plannedNodes.length > 0 || (nextSpecNodes?.length ?? 0) > 0;
-
-  // Re-open HUD automatically on level-up even if previously collapsed
-  useEffect(() => {
-    if (pobLevelUpPulse) {
-      setDismissed(false);
-    }
-  }, [pobLevelUpPulse]);
 
   // Lazily load passive tree graph once when HUD wants to display planned nodes
   useEffect(() => {
@@ -104,7 +97,7 @@ export function NextPassiveNodesHud() {
 
   const visible =
     cfg.showNextPassivesHud &&
-    !dismissed &&
+    !nextPassivesHudHidden &&
     Boolean(pobActiveBuild) &&
     (nextEntries.length > 0 || Boolean(pobLevelUpPulse));
 
@@ -220,8 +213,8 @@ export function NextPassiveNodesHud() {
     logUiAction('pobHud:markAllocated', { nodeId: entry.nodeId });
     await releasePassthroughBriefly();
     clearPobLevelUpPulse();
-    await pobEditPassiveTree(pobActiveBuild.id, { allocate: [entry.nodeId] });
-    showToast(`Marked "${entry.name}" allocated`, 'success');
+    const ok = await pobEditPassiveTree(pobActiveBuild.id, { allocate: [entry.nodeId] });
+    if (ok) showToast(`Marked "${entry.name}" allocated`, 'success');
   };
 
   const handleOpenTreeOverlay = async () => {
@@ -279,7 +272,7 @@ export function NextPassiveNodesHud() {
             onClick={() => {
               void releasePassthroughBriefly();
               clearPobLevelUpPulse();
-              setDismissed(true);
+              useToolkitStore.setState({ nextPassivesHudHidden: true });
             }}
             aria-label="Hide Next Passive Nodes HUD"
             className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"

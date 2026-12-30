@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ipcHandlers, ipcMain, invokeIpc, resetElectronMock } from '../testing/electron-mock.js';
 import { createHandleIpc } from './handle-ipc.js';
@@ -35,6 +36,19 @@ describe('createHandleIpc', () => {
       'math:double',
       expect.objectContaining({ n: 4, durationMs: expect.any(Number) }),
     );
+  });
+
+  it('logs file system errors without their path', async () => {
+    const ctx = contextWith(true);
+    createHandleIpc(ctx)('files:read', async () => fs.promises.readFile('/home/exile/missing.txt'));
+    await expect(invokeIpc('files:read')).rejects.toThrow('exile');
+    expect(ctx.log).toHaveBeenCalledWith(
+      'error',
+      'IPC',
+      'files:read:error',
+      expect.objectContaining({ error: 'ENOENT (open)' }),
+    );
+    expect(JSON.stringify(ctx.log.mock.calls)).not.toContain('exile');
   });
 
   it('does not log successful heartbeat channels, but logs and rethrows errors', async () => {

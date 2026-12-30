@@ -9,11 +9,13 @@
  */
 import type { MainContext } from '../context.js';
 import type { PluginMutationResult } from '../ipc-contract.js';
+import { isNetworkOrDevicePath } from '../path-guard.js';
 import { createHandleIpc } from './handle-ipc.js';
 
 /**
  * Registers `plugins:list`, `plugins:setEnabled`, `plugins:updateConfig`, and
- * `plugins:resetConfig`. Toggling a plugin re-registers hotkeys and rebuilds the tray menu.
+ * `plugins:resetConfig`. Toggling a plugin re-registers hotkeys and rebuilds the tray menu. A config
+ * patch may not introduce a network path; Main saves those itself when a native picker returns one.
  *
  * @param ctx - Host context.
  */
@@ -71,6 +73,15 @@ export function registerPluginHandlers(ctx: MainContext): void {
           plugins: registry.listSnapshots(),
           settings: settings.get(),
           error: 'Invalid plugin configuration payload.',
+        };
+      }
+      const current = registry.getConfig<Record<string, unknown>>(pluginId);
+      if (Object.entries(patch).some(([key, value]) => isNetworkOrDevicePath(value) && value !== current?.[key])) {
+        return {
+          ok: false,
+          plugins: registry.listSnapshots(),
+          settings: settings.get(),
+          error: 'Use Browse to choose a folder on a network drive.',
         };
       }
       try {

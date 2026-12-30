@@ -72,6 +72,33 @@ describe('economy services', () => {
     expect(t.services.trade.loadItemRegistry).toHaveBeenCalledTimes(2);
   });
 
+  it('opens a price check without the Trade2 registries when they load slowly', async () => {
+    vi.useFakeTimers();
+    try {
+      let finish = (_count: number): void => {};
+      t.services.trade.loadItemRegistry.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+      const item = parsePoE2Item(POE2_SAMPLE_ITEMS[0].clipboardText)!;
+      const checks = Promise.all([enrichParsedItem(t.ctx, item), enrichParsedItem(t.ctx, item)]);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect((await checks)[0].item?.baseType).toBe(item.baseType);
+
+      // Both checks share one load, and it still completes in the background.
+      expect(t.services.trade.loadItemRegistry).toHaveBeenCalledTimes(1);
+      finish(5);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.ctx.localDb.getCachedApi('trade2:items')).not.toBeNull();
+      expect(t.services.trade.loadStatDictionary).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still prices an item when loading the Trade2 registries fails', async () => {
+    t.services.trade.loadItemRegistry.mockRejectedValueOnce(new Error('offline'));
+    const item = parsePoE2Item(POE2_SAMPLE_ITEMS[0].clipboardText)!;
+    expect((await enrichParsedItem(t.ctx, item)).item).toEqual(item);
+  });
+
   it('enriches a parsed item with its canonical base, stat IDs, and links', async () => {
     expect(await enrichParsedItem(t.ctx, null)).toEqual({ item: null, matchedStatIds: {} });
 

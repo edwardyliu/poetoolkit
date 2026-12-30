@@ -101,15 +101,18 @@ export function shouldEnableDebugLogging(options: DebugModeOptions): boolean {
   return !options.isPackaged;
 }
 
+/** A quoted absolute path, as Node puts it in file system error messages. */
+const QUOTED_PATH_PATTERN = /(['"])(?:[A-Za-z]:[\\/]|\\\\|\/(?:Users|home|root|private|var|tmp|mnt|media|opt)\/)[^'"\n]*\1/g;
+
 function sanitizeValue(value: unknown, depth: number, seen: WeakSet<object>): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value === 'boolean' || typeof value === 'number') return value;
   if (typeof value === 'string') {
-    const clean = value.replace(/\r?\n/g, '\\n');
+    const clean = value.replace(QUOTED_PATH_PATTERN, '$1[path]$1').replace(/\r?\n/g, '\\n');
     return clean.length > MAX_STRING_LEN ? `${clean.slice(0, MAX_STRING_LEN)}…(${clean.length}c)` : clean;
   }
   if (value instanceof Error) {
-    return { name: value.name, message: value.message };
+    return { name: value.name, message: value.message.replace(QUOTED_PATH_PATTERN, '$1[path]$1') };
   }
   if (depth >= MAX_DEPTH) return '[max-depth]';
   if (typeof value === 'object') {

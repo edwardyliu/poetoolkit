@@ -14,6 +14,7 @@ import { ItemLookupPanel } from './ItemLookupPanel.js';
 import { PriceCheckPanel } from './PriceCheckPanel.js';
 import { RegexBuilderPanel } from './RegexBuilderPanel.js';
 import { SettingsPanel } from './SettingsPanel.js';
+import { TownVendorPresetBar } from './TownVendorPresetBar.js';
 
 vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react')>()),
@@ -31,7 +32,10 @@ const api = {
   updateStashSearchConfig: vi.fn(),
   saveRegexPreset: vi.fn(),
   updateRegexPreset: vi.fn(),
+  sendRegexToGame: vi.fn(),
+  setOverlayMousePassthrough: vi.fn(),
   searchTrade2: vi.fn(),
+  parseItemText: vi.fn(),
   searchCodex: vi.fn(),
   fetchWikiSummary: vi.fn(),
   openExternalUrl: vi.fn(),
@@ -43,7 +47,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   api.openExternalUrl.mockResolvedValue({ ok: true });
   api.searchCodex.mockResolvedValue([]);
-  vi.stubGlobal('window', { poetoolkit: api });
+  vi.stubGlobal('window', { poetoolkit: api, addEventListener: vi.fn(), removeEventListener: vi.fn() });
   vi.stubGlobal('document', { getElementById: () => null });
   store.setState({ plugins: createDefaultPluginRegistry().listSnapshots() });
 });
@@ -114,6 +118,9 @@ it('keeps an auto-detected account when the regex settings field is left untouch
 // ---- Price check ----
 
 const [first, second] = POE2_SAMPLE_ITEMS.map((s) => ({ item: parsePoE2Item(s.clipboardText) }) as never);
+/** Shows an item as if the Price Check hotkey had just captured it. */
+const capture = (result: never) =>
+  store.setState({ parsedItemResult: result, autoSearchItem: (result as { item: never }).item });
 const listing = {
   id: '1', itemName: 'Listed', baseType: 'Bow', priceAmount: 7, priceCurrency: 'exalted', prefixes: [],
   suffixes: [{ text: '+30% to Fire Resistance' }], implicits: [], otherMods: [], properties: [],
@@ -138,7 +145,7 @@ it('drops a Trade2 result that arrives after the item changed', async () => {
 it.each([true, false])('reports a failed Trade2 search (automatic: %s)', async (compactOverlay) => {
   setPluginConfig('price-check', { autoSearchOnCapture: true });
   api.searchTrade2.mockRejectedValue(new Error('offline'));
-  store.setState({ parsedItemResult: first });
+  capture(first);
   const view = mount(<PriceCheckPanel compactOverlay={compactOverlay} />);
   if (!compactOverlay) {
     const search = view.all().find((n) => n.type === 'button' && /Search|Live/.test(String(n.children)))!;
@@ -152,7 +159,7 @@ it.each([true, false])('reports a failed Trade2 search (automatic: %s)', async (
 it('opens listing details from a button that is separate from Whisper', async () => {
   setPluginConfig('price-check', { autoSearchOnCapture: true });
   api.searchTrade2.mockResolvedValue({ listings: [listing], total: 1 });
-  store.setState({ parsedItemResult: first });
+  capture(first);
   const view = mount(<PriceCheckPanel compactOverlay />);
   await view.settle();
   const toggle = () => view.all().find((n) => n.type === 'button' && 'aria-expanded' in n.props)!;
@@ -161,6 +168,48 @@ it('opens listing details from a button that is separate from Whisper', async ()
   (toggle().props.onClick as () => void)();
   expect(toggle().props['aria-expanded']).toBe(true);
   expect(view.text()).toContain('+30% to Fire Resistance');
+});
+
+it('searches automatically once per captured item, not each time the overlay opens', async () => {
+  setPluginConfig('price-check', { autoSearchOnCapture: true });
+  api.searchTrade2.mockResolvedValue({ listings: [], total: 0 });
+  const open = async () => {
+    const view = mount(<PriceCheckPanel compactOverlay />);
+    await view.settle();
+    view.unmount();
+  };
+  store.setState({ parsedItemResult: first });
+  await open();
+  expect(api.searchTrade2).not.toHaveBeenCalled();
+  capture(second);
+  await open();
+  await open();
+  expect(api.searchTrade2).toHaveBeenCalledTimes(1);
+});
+
+it('drops the listings of the previous league and keeps the chosen filters', async () => {
+  setPluginConfig('price-check', { autoSearchOnCapture: true });
+  api.searchTrade2.mockResolvedValue({ listings: [listing], total: 1 });
+  capture(first);
+  const view = mount(<PriceCheckPanel compactOverlay />);
+  await view.settle();
+  expect(view.text()).toContain('7 exalted');
+  const checked = () =>
+    view.all().filter((n) => n.type === 'input' && n.props.type === 'checkbox').map((n) => n.props.checked);
+  const box = view.all().find((n) => n.type === 'input' && n.props.type === 'checkbox')!;
+  (box.props.onChange as (e: unknown) => void)({ target: { checked: !box.props.checked } });
+  const chosen = checked();
+  expect(chosen[0]).toBe(!box.props.checked);
+
+  const links = { tradeSearchUrl: 'hardcore' };
+  api.updateSettings.mockImplementation(async (patch: Partial<AppSettings>) => ({ ...settings(), ...patch }));
+  api.parseItemText.mockResolvedValue({ item: { ...(first as { item: object }).item }, links, matchedStatIds: {} });
+  await store.getState().updateSettings({ league: 'Hardcore' });
+  await view.settle();
+  expect(view.text()).not.toContain('7 exalted');
+  expect(checked()).toEqual(chosen);
+  expect(api.searchTrade2).toHaveBeenCalledTimes(1);
+  expect(store.getState().parsedItemResult).toMatchObject({ links });
 });
 
 // ---- Regex presets ----
@@ -193,6 +242,56 @@ it('limits preset names and reports a rejected save', async () => {
   await view.settle();
   expect(api.saveRegexPreset.mock.calls[0][0].name.length).toBeLessThanOrEqual(60);
   expect(toast()).toContain('Could not save the preset');
+});
+
+const alpha = { ...preset, id: 'a', name: 'Alpha', target: 'vendor', regex: 'alpha' };
+const bravo = { ...preset, id: 'b', name: 'Bravo', target: 'stash', regex: 'bravo' };
+
+it.each(['town bar', 'preset list'])('stops editing a preset when another is loaded from the %s', async (from) => {
+  api.sendRegexToGame.mockResolvedValue({ ok: true });
+  api.saveRegexPreset.mockResolvedValue(settings());
+  store.setState({
+    currentZone: 'Clearfell Encampment',
+    settings: { ...settings(), savedRegexPresets: [alpha, bravo] as never },
+  });
+  const view = mount(<RegexBuilderPanel />);
+  view.click("Edit this preset's base item & stats");
+  expect(store.getState().regexDraft).toMatchObject({ editingPresetId: 'a', presetTarget: 'vendor' });
+  if (from === 'town bar') mount(<TownVendorPresetBar />).click('Bravo');
+  else view.click('Bravostashbravo');
+  await view.settle();
+  expect(store.getState().regexDraft).toMatchObject({
+    manualRegex: 'bravo', editingPresetId: null, presetName: '', presetTarget: 'stash',
+  });
+  view.click('Save');
+  expect(api.updateRegexPreset).not.toHaveBeenCalled();
+  expect(api.saveRegexPreset.mock.calls[0][0]).toMatchObject({ regex: 'bravo', target: 'stash' });
+  expect(api.saveRegexPreset.mock.calls[0][0].name).not.toBe('Alpha');
+});
+
+it('keeps the town bar hidden in the same zone after the overlay was open', () => {
+  store.setState({ currentZone: 'Clearfell Encampment' });
+  const view = mount(<TownVendorPresetBar />);
+  view.click('Hide bar in this hub');
+  view.unmount();
+  expect(mount(<TownVendorPresetBar />).query('Hide bar in this hub')).toBeUndefined();
+});
+
+it.each([
+  ['vendor', 'stash', 'Stash'],
+  ['stash', 'vendor', 'Vendor'],
+  ['vendor', 'both', 'Vendor'],
+  ['stash', 'both', 'Stash'],
+] as const)('names where the search went (builder on %s, preset for %s)', async (target, presetFor, shown) => {
+  api.sendRegexToGame.mockResolvedValue({ ok: true });
+  store.setState((s) => ({
+    regexDraft: { ...s.regexDraft, target },
+    settings: { ...s.settings, savedRegexPresets: [{ ...bravo, target: presetFor }] as never },
+  }));
+  const view = mount(<RegexBuilderPanel />);
+  view.click('1-click apply & highlight in open PoE 2 Vendor / Stash');
+  await view.settle();
+  expect(toast()).toBe(`Highlighted "Bravo" in PoE 2 ${shown}!`);
 });
 
 // ---- Wiki ----

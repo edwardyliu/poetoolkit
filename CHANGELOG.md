@@ -77,7 +77,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Importing an in-game `.build` file that lists several items for one slot equips the highest-level one.
 - Build sync and league detection find the game's folder when Windows Documents was moved, for example by OneDrive.
 - A chosen browser that fails to start is reported instead of causing an unexpected error.
+- The app window now runs inside Chromium's sandbox, which limits the damage a flaw in the browser engine could do.
+- One slow start of the Path of Building engine no longer switches you to an older version. It is tried again, and the app falls back only after three slow starts in a row.
+- Changing the Path of Building repository after an update check no longer installs the update from the old repository.
+- Network paths for `Client.txt` and the `BuildPlanner` folder must now be chosen with **Browse**. Paths you saved earlier keep working.
+- Opening another player's profile in the sign-in window no longer saves that player as your account.
+- Price check opens within about a second of reading the item, even when pathofexile.com is slow to answer.
+- Debug logs no longer show the full file path when a file action you started fails.
+- The app opens without waiting for Trade2 data to download, and a league change found during startup is no longer missed.
+- Regex search: clicking a preset in the town Quick Bar while editing another one no longer lets **Update** overwrite the edited preset, and the message names the window the search was really sent to.
+- The town Quick Bar and the Next Passive Nodes HUD stay hidden after you hide them, until you change zone or level up.
+- PoB panel: deleting a build asks first, and restoring a snapshot saves your current build as a snapshot before replacing it.
+- PoB panel: removing a skill group keeps your main skill, and clearing gear or marking a passive no longer reports success when it failed.
+- PoB panel: switching builds quickly always shows the last one you picked, and the migration guide no longer keeps an ascendancy of another class.
+- Zooming the passive tree no longer scrolls the panel around it, and screen readers announce the tree by name.
+- Price check: changing the league clears the old listings and updates the links and estimate, and automatic search runs once per captured item instead of each time the overlay opens.
+- Running from source: `npm run dev` works right after `npm install`.
 - Exporting a shared PoB build with an oversized item line to a `.build` file no longer freezes the app.
+- Imported PoB builds keep the chosen skill mode, stages, weapon sets, gem corruption, Spectres and Beast companions, so their results match desktop PoB. Import a saved build again to restore them.
+- PoB migration guide: comparing two stages now lists their gem and gear changes, and gems you changed in the PoB panel are used.
+- Attribute choices on passive nodes are kept when an exported in-game `.build` file is imported again.
+- Price check: Uniques that share a name, such as Grand Spectrum, show the price of their own base type, or no instant price when it is unknown.
+- Price check: a hybrid modifier counts as one prefix or suffix, so the open affix count and grade are correct.
+- Price check: items worth less than 0.05 Exalted no longer show a price of 0.
+- Price check: unidentified Uniques are searched by base type, so the results cover every Unique on that base.
+- Price check: flavour text of corrupted or priced Uniques is no longer listed as modifiers, catalyst quality is read, and modifiers marked "Unscalable Value" can be searched.
+- Codex: campaign rewards no longer mention the removed Cruel difficulty, and the Valley of the Titans reward is up to date.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

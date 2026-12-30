@@ -27,6 +27,13 @@ const QUIET_CHANNELS: ReadonlySet<string> = new Set([
   'storage:saveUiDraft',
 ]);
 
+/** Error text for the log. System error messages contain full local paths, so only their code is kept. */
+function errorForLog(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const { code, syscall } = err as NodeJS.ErrnoException;
+  return code && syscall ? `${code} (${syscall})` : err.message;
+}
+
 /**
  * Creates the `handleIpc` function for a host context.
  *
@@ -66,7 +73,7 @@ export function createHandleIpc(ctx: Pick<MainContext, 'debug' | 'log'>): Handle
         ctx.log('error', 'IPC', `${channel}:error`, {
           ...argMeta,
           durationMs: Date.now() - startMs,
-          error: err instanceof Error ? err.message : String(err),
+          error: errorForLog(err),
         });
         throw err;
       }

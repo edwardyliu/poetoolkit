@@ -3,8 +3,9 @@
  *
  * The window options come from `getOverlayWindowOptions()` in `@poetoolkit/native-os`, which
  * carries the Windows DWM safety flags (`thickFrame: false`, `roundedCorners: false`,
- * `backgroundMaterial: 'none'`). This module adds the security hardening: context isolation, no
- * Node integration, web security, no popups, and no navigation away from the renderer bundle.
+ * `backgroundMaterial: 'none'`). This module adds the security hardening: context isolation, the
+ * Chromium sandbox, no Node integration, web security, no popups, and no navigation away from the
+ * renderer bundle.
  *
  * @module
  */
@@ -63,7 +64,8 @@ export function createMainWindow(ctx: Pick<MainContext, 'log'>): BrowserWindow {
       nodeIntegration: false,
       webSecurity: true,
       allowRunningInsecureContent: false,
-      sandbox: false,
+      // The preload must stay one bundled file that requires only `electron`.
+      sandbox: true,
     },
   });
 

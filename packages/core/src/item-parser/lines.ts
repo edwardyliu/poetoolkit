@@ -22,6 +22,9 @@ export function splitItemLines(rawText: string): string[] {
     .filter((line) => line.length <= MAX_ITEM_LINE_LENGTH);
 }
 
+/** Quality line. A catalyst adds the modifiers it improves: `Quality (Life Modifiers): +20%`. */
+export const QUALITY_LINE_RE = /^Quality(?: \([^)]*\))?:/;
+
 const ADVANCED_MOD_HEADER_RE =
   /^\{ ?((?:[A-Za-z]+ )*?)(Modifier|Enhancement)(?: ?"([^"]*)")?(?: ?\(Tier: ?(\d+)\))?(?: ?\([^()]*\))?(?: ?[—–-] ?(.+?))? ?\}$/i;
 
