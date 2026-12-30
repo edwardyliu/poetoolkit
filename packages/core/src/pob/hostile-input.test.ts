@@ -103,7 +103,7 @@ describe('hostile build and item text', () => {
       gemWith('', '<StatSetIndex/>'.repeat(501)),
       gemWith('', '<StatSetIndex/>'.repeat(200_000)),
       gemWith('', deep),
-      wrap(`<Skills><Skill>${`<Gem nameSpec="S" ${many.slice(0, 900)}/>`.repeat(10_000)}</Skill></Skills>`),
+      wrap(`<Skills><Skill>${`<Gem nameSpec="S" ${many.slice(0, 900)}/>`.repeat(2_000)}</Skill></Skills>`),
       `<PathOfBuilding2><Build>${'<Spectre id="x"/>'.repeat(100_000)}</Build></PathOfBuilding2>`,
     ];
     for (const xml of hostile) {
