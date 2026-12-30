@@ -117,6 +117,7 @@ export function parseSha256Sums(text: string): Record<string, string> {
 
 /**
  * Selects the best standalone installer/binary asset from a GitHub Release for the current OS & CPU arch.
+ * Returns `null` when a macOS release only has files named for another CPU arch.
  */
 export function selectReleaseAssetForPlatform(
   assets: GitHubReleaseAsset[],
@@ -138,7 +139,11 @@ export function selectReleaseAssetForPlatform(
   }
 
   if (platform === 'darwin') {
-    const macAssets = cleanAssets.filter((a) => /\.(dmg|zip)$/i.test(a.name));
+    const otherArches = ['x64', 'arm64'].filter((name) => name !== lowerArch);
+    const macAssets = cleanAssets.filter(
+      (a) =>
+        /\.(dmg|zip)$/i.test(a.name) && !otherArches.some((name) => a.name.toLowerCase().includes(name)),
+    );
     const archMatch = macAssets.find(
       (a) => a.name.toLowerCase().includes(lowerArch) && a.name.toLowerCase().endsWith('.dmg'),
     );

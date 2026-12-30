@@ -85,9 +85,14 @@ describe('selectReleaseAssetForPlatform', () => {
     expect(selectReleaseAssetForPlatform(sampleAssets, 'darwin', 'arm64')?.name).toBe(
       'poetoolkit-0.2.0-arm64.dmg',
     );
-    expect(selectReleaseAssetForPlatform(sampleAssets, 'darwin', 'riscv')?.name).toBe(
-      'poetoolkit-0.2.0-arm64.dmg',
-    );
+    // An arm64 build does not start on an Intel Mac
+    expect(
+      selectReleaseAssetForPlatform(
+        sampleAssets.filter((a) => a.name !== 'poetoolkit-0.2.0-x64.dmg'),
+        'darwin',
+        'x64',
+      ),
+    ).toBeNull();
     expect(
       selectReleaseAssetForPlatform(
         [{ name: 'poetoolkit-0.2.0-mac.zip', browser_download_url: 'https://dl/zip', size: 50 }],

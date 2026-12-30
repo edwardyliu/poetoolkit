@@ -21,21 +21,24 @@ let dir: string;
 let states: UpdateState[];
 let checksum: string | null;
 let releaseStatus: number;
+let appImage: string;
 const realPlatform = process.platform;
 
 function setPlatform(value: string): void {
   Object.defineProperty(process, 'platform', { value });
 }
 
-function manager(repo = OFFICIAL_REPO): DesktopUpdateManager {
-  const base = `https://github.com/${repo}/releases/download/v9.9.9`;
+function manager(repo: string | (() => string) = OFFICIAL_REPO): DesktopUpdateManager {
+  const getRepo = typeof repo === 'string' ? () => repo : repo;
   const fetcher = async (url: string) => {
+    const base = `https://github.com/${getRepo()}/releases/download/v9.9.9`;
     if (url.endsWith('/releases/latest')) {
       return new Response(
         JSON.stringify({
           tag_name: 'v9.9.9',
           assets: [
             { name: ASSET, browser_download_url: `${base}/${ASSET}`, size: INSTALLER.length },
+            { name: 'PoEToolkit-Setup-9.9.9-x64.exe', browser_download_url: `${base}/setup.exe`, size: 1 },
             { name: 'SHA256SUMS.txt', browser_download_url: `${base}/SHA256SUMS.txt`, size: 1 },
           ],
         }),
@@ -44,7 +47,7 @@ function manager(repo = OFFICIAL_REPO): DesktopUpdateManager {
     }
     return checksum === null ? new Response('', { status: 503 }) : new Response(checksum);
   };
-  return new DesktopUpdateManager(dir, fetcher as never, () => repo, (state) => states.push(state));
+  return new DesktopUpdateManager(dir, fetcher as never, getRepo, (state) => states.push(state));
 }
 
 /** A download whose body is delivered only when `finish` is called. */
@@ -83,12 +86,17 @@ beforeEach(() => {
   checksum = `${SHA}  ${ASSET}\n`;
   releaseStatus = 200;
   setPlatform('linux');
+  appImage = path.join(dir, 'PoEToolkit.AppImage');
+  fs.writeFileSync(appImage, 'old version');
+  vi.stubEnv('APPIMAGE', appImage);
+  vi.stubEnv('APPDIR', path.dirname(process.execPath));
   net.fetch.mockImplementation(async () => new Response(INSTALLER));
   spawnResult('spawn');
 });
 
 afterEach(() => {
   setPlatform(realPlatform);
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   resetElectronMock();
   spawn.mockReset();
@@ -160,6 +168,32 @@ describe('DesktopUpdateManager download', () => {
     expect((await updater.downloadUpdate()).status).toBe('error');
   });
 
+  it('removes installers left by earlier updates', async () => {
+    const updates = path.join(dir, 'updates');
+    fs.mkdirSync(updates);
+    fs.writeFileSync(path.join(updates, 'PoEToolkit-9.9.8-linux-x64.AppImage'), 'older');
+    fs.writeFileSync(path.join(updates, 'PoEToolkit-9.9.8-linux-x64.AppImage.part'), 'older');
+    await readyManager();
+    expect(fs.readdirSync(updates)).toEqual([ASSET]);
+  });
+
+  it.each([
+    ['the Windows portable exe', () => {
+      setPlatform('win32');
+      vi.stubEnv('PORTABLE_EXECUTABLE_FILE', 'C:\\PoEToolkit-Portable.exe');
+    }],
+    ['the Linux tar.gz', () => vi.stubEnv('APPIMAGE', undefined)],
+    ['an app started from another AppImage', () => vi.stubEnv('APPDIR', '/tmp/.mount_other')],
+  ])('sends %s to the release page', async (_name, setup) => {
+    setup();
+    const updater = manager();
+    const state = await updater.checkForUpdates();
+    expect(state).toMatchObject({ status: 'update-available', latestVersion: '9.9.9' });
+    expect(state.assetUrl).toBeUndefined();
+    await updater.downloadUpdate();
+    expect(net.fetch).not.toHaveBeenCalled();
+  });
+
   it('stops a download that stalls', async () => {
     const updater = manager();
     await updater.checkForUpdates();
@@ -186,6 +220,43 @@ describe('DesktopUpdateManager install', () => {
     );
     vi.runAllTimers();
     expect(app.quit).toHaveBeenCalled();
+  });
+
+  it('replaces the running AppImage and starts it from the same place', async () => {
+    const updater = await readyManager();
+    expect((await updater.installAndRestart()).ok).toBe(true);
+    expect(fs.readFileSync(appImage)).toEqual(INSTALLER);
+    expect(spawn).toHaveBeenCalledWith(appImage, [], expect.anything());
+    expect(fs.existsSync(`${appImage}.update`)).toBe(false);
+  });
+
+  it('keeps the old AppImage when its folder cannot be written', async () => {
+    const updater = await readyManager();
+    fs.mkdirSync(`${appImage}.update`);
+    const result = await updater.installAndRestart();
+    expect(result.error).toContain('release page');
+    expect(fs.readFileSync(appImage, 'utf8')).toBe('old version');
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('starts one installer when install is requested twice', async () => {
+    const updater = await readyManager();
+    const results = await Promise.all([updater.installAndRestart(), updater.installAndRestart()]);
+    expect(results).toEqual([{ ok: true }, { ok: true }]);
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('never installs an asset under the name of another repository', async () => {
+    let repo = 'someone/fork';
+    const updater = manager(() => repo);
+    await updater.checkForUpdates();
+    repo = OFFICIAL_REPO;
+    const check = updater.checkForUpdates();
+    await updater.downloadUpdate();
+    await check;
+    expect((await updater.installAndRestart()).ok).toBe(false);
+    expect(net.fetch).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it('keeps running when the installer cannot start', async () => {

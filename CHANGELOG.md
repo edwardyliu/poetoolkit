@@ -83,6 +83,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Importing an in-game `.build` file that lists several items for one slot equips the highest-level one.
 - Build sync and league detection find the game's folder when Windows Documents was moved, for example by OneDrive.
 - A chosen browser that fails to start is reported instead of causing an unexpected error.
+- The Windows portable exe and the Linux tar.gz point to the release page for updates instead of installing a second copy, and an AppImage update replaces the AppImage you start.
+- Clicking Install & Restart twice starts one installer, and old installers are deleted before the next download.
+- The warning before installing from another repository always names the repository the file came from.
+- macOS releases include the Intel (x64) build again.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
