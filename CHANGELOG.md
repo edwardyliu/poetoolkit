@@ -125,6 +125,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - League detection reads only trade whispers and the game's own log lines, so a chat message such as "died in hardcore" no longer switches your league.
 - Importing an in-game `.build` file no longer fails when an unknown Unique has a long note or an unknown gem has a long ID.
 - PoB upgrade comparison: Talismans are no longer suggested for the off-hand slot, because they are two-handed.
+- Stash sync: a lost connection part-way keeps the items already downloaded. A partial sync no longer replaces a stored one with more items, and is tried again at the next automatic sync.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

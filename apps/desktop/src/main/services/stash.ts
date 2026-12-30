@@ -48,13 +48,15 @@ export function loadInitialStashSnapshot(
  * Syncs public stash tabs into SQLite, serving the cached snapshot instead while it is younger
  * than `STASH_AUTO_SYNC_TTL_MS`, unless `force`. A successful sync updates
  * `ctx.state.stashSnapshot`, merges new tabs into `stashSearch.publicTabOrder`, and pushes
- * `event:stashSynced`.
+ * `event:stashSynced`. A sync that stopped part-way never replaces a stored snapshot with more
+ * items, and is synced again next time instead of being served from the cache.
  *
  * @param ctx - Host context.
  * @param accountNameOverride - Account to sync (saved to settings when it differs); defaults to
  *   `stashSearch.accountName`.
  * @param force - Ignore the cache.
- * @returns The snapshot (with `error` set when the sync failed).
+ * @returns The snapshot (with `error` set when the sync failed). After a partial sync this is the
+ *   fuller of the new and the stored snapshot, with `truncated` and `error` set.
  */
 export async function syncStashWithSqliteCache(
   ctx: MainContext,
@@ -84,20 +86,30 @@ export async function syncStashWithSqliteCache(
     }
   }
 
-  const snapshot = await ctx.services.stash.syncStash({
+  const synced = await ctx.services.stash.syncStash({
     accountName,
     league,
     maxItems: 180,
   });
 
-  if (!snapshot.error || snapshot.items.length > 0) {
+  let snapshot = synced;
+  if (!synced.error || synced.items.length > 0) {
+    const partial = Boolean(synced.error);
+    const stored = partial ? localDb.getStashSnapshot(synced.accountName, synced.league) : null;
+    if (stored && stored.items.length > synced.items.length) {
+      snapshot = { ...stored, truncated: true, error: synced.error };
+    } else {
+      // Stored as already expired, so a partial result never counts as fresh
+      localDb.saveStashSnapshot(
+        partial ? { ...synced, syncedAtMs: synced.syncedAtMs - STASH_AUTO_SYNC_TTL_MS } : synced,
+      );
+    }
     state.stashSnapshot = snapshot;
-    localDb.saveStashSnapshot(snapshot);
-    if (snapshot.tabs.length > 0) {
+    if (synced.tabs.length > 0) {
       const latest = settings.get();
       const mergedPublic = mergePublicTabOrder(
         latest.stashSearch.publicTabOrder,
-        snapshot.tabs,
+        synced.tabs,
       );
       if (mergedPublic.length !== latest.stashSearch.publicTabOrder.length) {
         settings.update({
