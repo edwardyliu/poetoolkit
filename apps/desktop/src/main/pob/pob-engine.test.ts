@@ -6,8 +6,8 @@ import { isPobEngineError, PobLuaWorkerEngine } from './pob-engine.js';
 
 /**
  * Scripted stand-in for `pob-worker.js`: answers instantly, except `calculateBuild` with
- * `xml === 'hang'` (busy-loops like a stuck WASM Lua call), `'slow'` (busy for 150 ms), and
- * `'crash'` (worker exits).
+ * `xml === 'hang'` (busy-loops like a stuck WASM Lua call), `'slow'` (busy for 150 ms),
+ * `'crash'` (worker exits), and `'oom'` (reports that Lua ran out of memory).
  */
 const FAKE_WORKER = `
 const { parentPort } = require('node:worker_threads');
@@ -19,6 +19,10 @@ parentPort.on('message', (req) => {
   if (req.type === 'calculateBuild' && req.xml === 'hang') { const end = Date.now() + 60000; while (Date.now() < end) {} }
   if (req.type === 'calculateBuild' && req.xml === 'slow') { const end = Date.now() + 150; while (Date.now() < end) {} }
   if (req.type === 'calculateBuild' && req.xml === 'crash') { process.exit(3); }
+  if (req.type === 'calculateBuild' && req.xml === 'oom') {
+    parentPort.postMessage({ id: req.id, ok: false, error: 'not enough memory', outOfMemory: true });
+    return;
+  }
   if (req.type === 'calculateBuild' && req.xml === 'fail') {
     parentPort.postMessage({ id: req.id, ok: false, error: 'Lua error' });
     return;
@@ -103,6 +107,19 @@ describe('PobLuaWorkerEngine', () => {
 
     await engine.ensureStarted(dir, '1.0.0');
     expect(engine.getWorkerState()).toBe('ready');
+    expect(await engine.calculateBuild('ok')).toEqual({ echo: 'ok' });
+  });
+
+  it('replaces a worker that ran out of memory', async () => {
+    const engine = makeEngine();
+    await engine.ensureStarted(dir, '1.0.0');
+    const failed = engine.calculateBuild('oom');
+    const queued = engine.calculateBuild('after');
+    expect(isPobEngineError(await failed.catch((e: unknown) => e), 'WORKER_ERROR')).toBe(true);
+    expect(isPobEngineError(await queued.catch((e: unknown) => e), 'WORKER_ERROR')).toBe(true);
+    expect(engine.getWorkerState()).toBe('error');
+
+    await engine.ensureStarted(dir, '1.0.0');
     expect(await engine.calculateBuild('ok')).toEqual({ echo: 'ok' });
   });
 
