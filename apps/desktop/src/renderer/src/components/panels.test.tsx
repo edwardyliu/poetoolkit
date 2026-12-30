@@ -109,6 +109,18 @@ it('can set the overlay opacity to its lowest value, its default and 100%', () =
   }
 });
 
+it('waits for the second key while a modifier is held during hotkey recording', () => {
+  const view = mount(<SettingsPanel />);
+  view.click(settings().hotkeys.priceCheck);
+  const listener = vi.mocked(window.addEventListener).mock.calls.find(([type]) => type === 'keydown')![1];
+  const press = (key: string, code: string) =>
+    (listener as (event: unknown) => void)({ key, code, preventDefault() {}, stopPropagation() {} });
+  press('Control', 'ControlLeft');
+  expect(toast()).toBeUndefined();
+  press('d', 'KeyD');
+  expect(toast()).toContain('Use Ctrl or Alt with another key');
+});
+
 it('lists every permission a plugin declares', () => {
   const text = mount(<SettingsPanel />).text();
   for (const { manifest } of store.getState().plugins) {

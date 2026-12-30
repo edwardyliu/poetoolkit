@@ -155,6 +155,8 @@ export function SettingsPanel() {
         setRecordingKey(null);
         return;
       }
+      // A modifier on its own is the start of a combination, not a wrong key.
+      if (['Control', 'Alt', 'Shift', 'Meta', 'AltGraph'].includes(ev.key)) return;
 
       const accel = keyEventToAccelerator(ev);
       if (!accel) {
