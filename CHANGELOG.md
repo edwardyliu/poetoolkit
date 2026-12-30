@@ -109,6 +109,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Passive tree: releasing a mouse press that began outside the tree no longer allocates or refunds passives.
 - Settings: the overlay opacity slider reaches 100% and the 94% default, and goes down to 45%.
 - Align Rail: stash rows can be marked Public with the keyboard (arrow keys to move, Space to toggle).
+- Offline demo: **Auto-Detect** for the league or account no longer breaks the page or asks you to sign in.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
