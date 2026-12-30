@@ -74,6 +74,7 @@ import type {
   PobSyncToBuildPlannerRequest,
   PobSyncToBuildPlannerResult,
 } from '../ipc-contract.js';
+import { errorForLog } from '../ipc/handle-ipc.js';
 import { isPobEngineError, PobLuaWorkerEngine, type IPobLuaEngine } from '../pob/pob-engine.js';
 import { fetchPobbInShareCode, uploadToPobbIn } from '../pob/pob-pobbin.js';
 import { PobRuntimeUpdater } from '../pob/pob-updater.js';
@@ -109,6 +110,34 @@ const NODE_ZLIB_CODEC: PobZlibCodec = {
 /** `supersedeKey`s for latest-wins engine requests (see `PobEngineCallOptions`). */
 const NODE_DELTA_SUPERSEDE_KEY = 'node-delta';
 const CLIPBOARD_DELTA_SUPERSEDE_KEY = 'item-delta:clipboard';
+
+/** Longest file name, without `.build`, that `sanitizeInGameBuildFilename` keeps. */
+const PLANNER_STEM_MAX_CHARS = 120;
+
+/** A `.build` file PoEToolkit wrote. Records saved before folders were stored have no `dir`. */
+interface SyncedPlannerFile {
+  name: string;
+  dir?: string;
+}
+
+/** Compares planner files by folder and case-insensitive name, or by name alone without a folder. */
+function plannerFileKey({ dir, name }: SyncedPlannerFile): string {
+  const file = name.toLowerCase();
+  if (!dir) return file;
+  return path.join(process.platform === 'win32' ? dir.toLowerCase() : dir, file);
+}
+
+/** Whether anything exists at `filePath`, including a folder or a broken link. */
+async function pathExists(filePath: string): Promise<boolean> {
+  try {
+    await fs.promises.lstat(filePath);
+    return true;
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw err;
+  }
+}
 
 /** How a saved build is recalculated by {@link PobService.saveBuild}. */
 export type PobRecalculateMode = boolean | 'background';
@@ -669,48 +698,96 @@ export class PobService {
     return `plugin:pob:migration:${this.sha256(planKey).slice(0, 24)}`;
   }
 
-  private recordSyncedPlannerFiles(buildId: string, filenames: string[]): void {
-    if (filenames.length === 0) return;
-    const key = this.syncedFilesKey(buildId);
-    const existing = this.localDb.getJson<string[]>(key) ?? [];
-    const seen = new Set<string>(existing.filter((f): f is string => typeof f === 'string' && f.trim().length > 0));
-    for (const name of filenames) {
-      if (name.trim()) seen.add(sanitizeInGameBuildFilename(name));
-    }
-    this.localDb.setJson(key, [...seen].slice(-64));
+  private recordSyncedPlannerFile(buildId: string, file: SyncedPlannerFile): void {
+    const files = this.listSyncedPlannerFiles(buildId);
+    if (files.some((f) => f.dir === file.dir && f.name === file.name)) return;
+    // Records without a folder keep their original form, a plain name.
+    this.localDb.setJson(
+      this.syncedFilesKey(buildId),
+      [...files, file].map((f) => (f.dir ? f : f.name)),
+    );
   }
 
-  /** Names of the `.build` files PoEToolkit itself wrote for a build. */
-  private listSyncedPlannerFiles(buildId: string): Set<string> {
-    const out = new Set<string>();
-    const tracked = this.localDb.getJson<string[]>(this.syncedFilesKey(buildId));
-    if (Array.isArray(tracked)) {
-      for (const name of tracked) {
-        if (typeof name === 'string' && name.trim()) {
-          out.add(sanitizeInGameBuildFilename(name));
-        }
-      }
+  /** The `.build` files PoEToolkit itself wrote for a build. */
+  private listSyncedPlannerFiles(buildId: string): SyncedPlannerFile[] {
+    const tracked = this.localDb.getJson<unknown>(this.syncedFilesKey(buildId));
+    if (!Array.isArray(tracked)) return [];
+    const out: SyncedPlannerFile[] = [];
+    for (const entry of tracked as unknown[]) {
+      const { name, dir } =
+        typeof entry === 'string' ? { name: entry, dir: undefined } : ((entry ?? {}) as Partial<SyncedPlannerFile>);
+      if (typeof name !== 'string' || !name.trim()) continue;
+      out.push({
+        name: sanitizeInGameBuildFilename(name),
+        ...(typeof dir === 'string' && dir ? { dir } : {}),
+      });
     }
     return out;
   }
 
-  /** Every `.build` filename a build has written or would write (used only to protect files). */
-  private collectBuildPlannerFilenames(
+  /**
+   * Picks the file to write for `wantedName`. A file PoEToolkit did not write is never replaced:
+   * the build then gets `<name> (PoEToolkit).build`, and keeps that name on later syncs.
+   *
+   * @param usedNames - Lower-case names already written by the same sync.
+   */
+  private async pickPlannerFilename(
+    buildId: string,
+    dir: string,
+    wantedName: string,
+    usedNames: ReadonlySet<string>,
+  ): Promise<string> {
+    const own = new Set(this.listSyncedPlannerFiles(buildId).map(plannerFileKey));
+    const written = new Set(
+      this.localDb.listPobBuilds().flatMap((b) => this.listSyncedPlannerFiles(b.id).map(plannerFileKey)),
+    );
+    const stem = sanitizeInGameBuildFilename(wantedName).replace(/\.build$/i, '');
+    let usable: string | undefined;
+    for (let n = 0; ; n++) {
+      const suffix = n === 0 ? '' : n === 1 ? ' (PoEToolkit)' : ` (PoEToolkit ${n})`;
+      const name = sanitizeInGameBuildFilename(
+        `${stem.slice(0, PLANNER_STEM_MAX_CHARS - suffix.length).trimEnd()}${suffix}`,
+      );
+      if (usedNames.has(name.toLowerCase())) continue;
+      const key = plannerFileKey({ dir, name });
+      const exists = await pathExists(path.join(dir, name));
+      if (exists && own.has(key)) return name;
+      if (!exists || written.has(key)) usable ??= name;
+      // The first alternative is checked even when the plain name is free: this build may use it.
+      if (!exists && n > 0 && usable) return usable;
+    }
+  }
+
+  /** Writes one `.build` file and records it at once, so a later failure cannot leave it untracked. */
+  private async writePlannerFile(
+    buildId: string,
+    dir: string,
+    exported: InGameBuildExportResult,
+    usedNames: ReadonlySet<string> = new Set(),
+  ): Promise<Pick<PobSyncedBuildPlannerFile, 'filename' | 'filePath' | 'bytesWritten'>> {
+    const name = await this.pickPlannerFilename(buildId, dir, exported.suggestedFilename, usedNames);
+    const written = await writeInGameBuildFileAtomic(dir, name, exported.json);
+    this.recordSyncedPlannerFile(buildId, { dir, name: written.filename });
+    return written;
+  }
+
+  /** Keys of every `.build` file a build has written or would write (used only to protect files). */
+  private collectBuildPlannerFileKeys(
     rec: StoredPobBuildRecord,
     snapshots: PobBuildSnapshotRecord[],
+    dir: string,
   ): Set<string> {
-    const out = this.listSyncedPlannerFiles(rec.doc.id);
+    const out = new Set(this.listSyncedPlannerFiles(rec.doc.id).map(plannerFileKey));
+    const add = (name: string) => out.add(plannerFileKey({ dir, name: sanitizeInGameBuildFilename(name) }));
     if (rec.doc.name.trim()) {
-      out.add(sanitizeInGameBuildFilename(rec.doc.name));
+      add(rec.doc.name);
       for (let i = 0; i < rec.doc.treeSpecs.length; i++) {
         const spec = rec.doc.treeSpecs[i];
         const stageTitle = spec.title?.trim() || `Stage ${i + 1}`;
-        out.add(sanitizeInGameBuildFilename(`${rec.doc.name} - ${stageTitle}`));
+        add(`${rec.doc.name} - ${stageTitle}`);
       }
       for (const snap of snapshots) {
-        if (snap.label?.trim()) {
-          out.add(sanitizeInGameBuildFilename(`${rec.doc.name} - ${snap.label}`));
-        }
+        if (snap.label?.trim()) add(`${rec.doc.name} - ${snap.label}`);
       }
     }
     return out;
@@ -718,8 +795,9 @@ export class PobService {
 
   /**
    * Deletes a saved build, all of its progression snapshots, and the `.build` files PoEToolkit
-   * synced for it into PoE 2's `BuildPlanner` folder. Files it never wrote are left alone, and a
-   * synced file whose name another saved build uses is kept and becomes that build's file.
+   * synced for it, each from the `BuildPlanner` folder it was written to. Files it never wrote are
+   * left alone, and so are files synced before folders were recorded. A synced file that another
+   * saved build uses is kept and becomes that build's file.
    */
   async deleteBuild(id: string): Promise<PobDeleteBuildResult> {
     this.autoSyncBuildIds.delete(id);
@@ -731,34 +809,32 @@ export class PobService {
 
     const builds = this.localDb.listPobBuilds();
 
-    // Never remove a .build file if another remaining saved build still claims that same filename.
+    // Never remove a .build file if another remaining saved build still claims that same file.
+    const { resolvedDir } = this.getBuildPlannerDirInfo();
     const claimedBy = new Map<string, string>();
     for (const meta of builds) {
       const otherRec = this.localDb.getPobBuild(meta.id);
       if (!otherRec) continue;
       const otherSnaps = this.localDb.listPobBuildSnapshots(meta.id);
-      for (const fn of this.collectBuildPlannerFilenames(otherRec, otherSnaps)) {
-        claimedBy.set(fn.toLowerCase(), meta.id);
+      for (const key of this.collectBuildPlannerFileKeys(otherRec, otherSnaps, resolvedDir)) {
+        claimedBy.set(key, meta.id);
       }
     }
 
     const deletedPlannerFiles: string[] = [];
-    if (candidates.size > 0) {
-      const { resolvedDir } = this.getBuildPlannerDirInfo();
-      for (const filename of candidates) {
-        const claimant = claimedBy.get(filename.toLowerCase());
-        if (claimant) {
-          this.recordSyncedPlannerFiles(claimant, [filename]);
-          continue;
-        }
-        try {
-          const removed = await deleteInGameBuildFile(resolvedDir, filename);
-          if (removed) deletedPlannerFiles.push(filename);
-        } catch (err) {
-          this.callbacks.log?.('warn', 'POB', 'build-planner:delete:error', {
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
+    for (const file of candidates) {
+      if (!file.dir) continue;
+      // The other build's record may also be an old one that only has the name.
+      const claimant = claimedBy.get(plannerFileKey(file)) ?? claimedBy.get(plannerFileKey({ name: file.name }));
+      if (claimant) {
+        this.recordSyncedPlannerFile(claimant, file);
+        continue;
+      }
+      try {
+        const removed = await deleteInGameBuildFile(file.dir, file.name);
+        if (removed) deletedPlannerFiles.push(file.name);
+      } catch (err) {
+        this.callbacks.log?.('warn', 'POB', 'build-planner:delete:error', { error: errorForLog(err) });
       }
     }
 
@@ -1016,7 +1092,8 @@ export class PobService {
 
   /**
    * Atomically writes one stage, all stages (`allSpecs: true`), or a progression snapshot of a
-   * build directly into PoE 2's watched `BuildPlanner` folder as `.build` JSON file(s).
+   * build directly into PoE 2's watched `BuildPlanner` folder as `.build` JSON file(s). Existing
+   * files PoEToolkit did not write are kept; `files` then holds the alternative name used.
    */
   async syncBuildToInGamePlanner(
     params: PobSyncToBuildPlannerRequest,
@@ -1036,11 +1113,7 @@ export class PobService {
         snapshotId: params.snapshotId,
         author: params.author,
       });
-      const written = await writeInGameBuildFileAtomic(
-        resolvedDir,
-        exported.suggestedFilename,
-        exported.json,
-      );
+      const written = await this.writePlannerFile(rec.doc.id, resolvedDir, exported);
       writtenFiles.push({
         filename: written.filename,
         filePath: written.filePath,
@@ -1061,12 +1134,10 @@ export class PobService {
         author: params.author,
       });
 
+      const usedNames = new Set<string>();
       for (const stage of stageExports) {
-        const written = await writeInGameBuildFileAtomic(
-          resolvedDir,
-          stage.suggestedFilename,
-          stage.json,
-        );
+        const written = await this.writePlannerFile(rec.doc.id, resolvedDir, stage, usedNames);
+        usedNames.add(written.filename.toLowerCase());
         writtenFiles.push({
           filename: written.filename,
           filePath: written.filePath,
@@ -1089,11 +1160,7 @@ export class PobService {
         includeStageInName,
         author: params.author,
       });
-      const written = await writeInGameBuildFileAtomic(
-        resolvedDir,
-        exported.suggestedFilename,
-        exported.json,
-      );
+      const written = await this.writePlannerFile(rec.doc.id, resolvedDir, exported);
       writtenFiles.push({
         filename: written.filename,
         filePath: written.filePath,
@@ -1104,11 +1171,6 @@ export class PobService {
       });
       allWarnings.push(...exported.warnings);
     }
-
-    this.recordSyncedPlannerFiles(
-      rec.doc.id,
-      writtenFiles.map((f) => f.filename),
-    );
 
     // Never log local filesystem paths (AGENTS.md logging and privacy invariant).
     this.callbacks.log?.('info', 'POB', 'build-planner:synced', {
@@ -1186,9 +1248,7 @@ export class PobService {
         // Sync all stages (produces `<BuildName>.build` for 1-stage builds and `<BuildName> - <Stage>.build` for multi-stage builds)
         await this.syncBuildToInGamePlanner({ buildId, allSpecs: true });
       } catch (err) {
-        this.callbacks.log?.('warn', 'POB', 'build-planner:auto-sync:error', {
-          error: err instanceof Error ? err.message : String(err),
-        });
+        this.callbacks.log?.('warn', 'POB', 'build-planner:auto-sync:error', { error: errorForLog(err) });
       }
     }
   }

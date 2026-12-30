@@ -52,7 +52,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PoB passive tree: upstream mastery artwork placeholders (`isOnlyImage`) are no longer drawn as 435 allocatable phantom nodes, and pathing keeps the main tree and each ascendancy in separate point pools (main-tree clicks could previously path into an ascendancy).
 - PoB level-up guidance ignores party members' level-ups from `Client.txt` (the player's character is `trackedCharacterName`, or learned from the first level-up matching the active build's class), and character names are no longer written to the dev log.
 - The PoB clipboard observer only reads the clipboard while Path of Exile 2 is in front (or the interactive overlay is on it), never while the game is not running.
-- Deleting a saved PoB build only removes `.build` files that PoEToolkit synced itself. It could previously delete a file of the same name that you had saved in the game's `BuildPlanner` folder.
+- Deleting a saved PoB build only removes `.build` files that PoEToolkit synced itself, from the folder it wrote them to. It could previously delete a file of the same name that you had saved in the game's `BuildPlanner` folder. Files synced by an older version are left in place.
 - **Create current profile** in the PoB migration guide keeps your target build active.
 - A PoB runtime update interrupted while starting (for example by a calculation) is retried instead of being recorded as a rejected release.
 - Starting PoEToolkit while it is already running shows the running copy instead of opening a second one with its own hotkeys and settings.
@@ -118,6 +118,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Price check: a search that finds nothing says so, instead of looking as if it never ran.
 - Price check: the suggested minimum for a negative modifier no longer leaves out the item's own roll.
 - PoB panel: build notes are saved when a hotkey opens another panel while you are typing.
+- Syncing a PoB build no longer replaces a `.build` file that PoEToolkit did not write, such as the guide you imported it from. The build is saved as `<name> (PoEToolkit).build` instead.
+- PoB: when a sync of several stages fails part way, deleting the build now also removes the files it had already written.
+- macOS: **Open Folder** in the PoB settings no longer starts an app when the `BuildPlanner` folder is set to one.
 - Passive tree: releasing a mouse press that began outside the tree no longer allocates or refunds passives.
 - Settings: the overlay opacity slider reaches 100% and the 94% default, and goes down to 45%.
 - Align Rail: stash rows can be marked Public with the keyboard (arrow keys to move, Space to toggle).
