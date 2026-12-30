@@ -269,7 +269,7 @@ interface XmlElementNode {
 
 function parseXmlAttributes(rawAttrs: string): Record<string, string> {
   const attrs: Record<string, string> = {};
-  const attrRe = /([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  const attrRe = /(?<![\w:.-])([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
   let match: RegExpExecArray | null;
   while ((match = attrRe.exec(rawAttrs)) !== null) {
     attrs[match[1]] = unescapeXml(match[2] ?? match[3] ?? '');
@@ -300,12 +300,18 @@ function stripDelimitedRegions(input: string, open: string, close: string, caseI
   return out;
 }
 
+/** Far above any real build, and low enough that a crafted share code cannot stall the app. */
+const MAX_XML_DEPTH = 256;
+const MAX_XML_ELEMENTS = 250_000;
+
 function parseXmlTree(xmlInput: string): XmlElementNode | null {
   const withoutBom = xmlInput.startsWith('\uFEFF') ? xmlInput.slice(1) : xmlInput;
   const withoutProlog = stripDelimitedRegions(withoutBom, '<?xml', '?>', true);
   const cleaned = stripDelimitedRegions(withoutProlog, '<!--', '-->', false).trim();
 
   const stack: Array<{ node: XmlElementNode; startOffset: number }> = [];
+  const openTags = new Map<string, number>();
+  let elementCount = 0;
   let root: XmlElementNode | null = null;
   // Single whitespace lead-in before `[^<>]*?` eliminates catastrophic/polynomial backtracking.
   const tagRe = /<(\/)?([A-Za-z_][\w:.-]*)((?:\s[^<>]*?)?)(\/)?>/g;
@@ -321,16 +327,21 @@ function parseXmlTree(xmlInput: string): XmlElementNode | null {
     lastIndex = match.index + fullMatch.length;
 
     if (isClosing) {
+      if (!openTags.get(tagName)) continue;
       for (let s = stack.length - 1; s >= 0; s--) {
         if (stack[s].node.tag === tagName) {
-          const popped = stack.splice(s)[0];
-          popped.node.rawXml = cleaned.slice(popped.startOffset, lastIndex);
+          const closed = stack.splice(s);
+          for (const { node } of closed) openTags.set(node.tag, openTags.get(node.tag)! - 1);
+          closed[0].node.rawXml = cleaned.slice(closed[0].startOffset, lastIndex);
           break;
         }
       }
       continue;
     }
 
+    if (++elementCount > MAX_XML_ELEMENTS || stack.length > MAX_XML_DEPTH) {
+      throw new Error('Invalid PoB XML: too many or too deeply nested elements.');
+    }
     const node: XmlElementNode = {
       tag: tagName,
       attrs: parseXmlAttributes(rawAttrs ?? ''),
@@ -347,6 +358,7 @@ function parseXmlTree(xmlInput: string): XmlElementNode | null {
 
     if (!isSelfClosing) {
       stack.push({ node, startOffset: match.index });
+      openTags.set(tagName, (openTags.get(tagName) ?? 0) + 1);
     }
   }
 

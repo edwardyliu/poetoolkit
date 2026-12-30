@@ -6,6 +6,7 @@
  *
  * @module
  */
+import { splitItemLines } from '../item-parser/lines.js';
 import { parsePoE2Item } from '../item-parser/parser.js';
 import type { ParsedItem } from '../types/item.js';
 import type { PobBuildDocument, PobBuildItem } from './types.js';
@@ -84,7 +85,7 @@ export interface PobParsedItemDetails {
 
 const ADVANCED_HEADER_LINE_RE =
   /^\{\s*(Prefix|Suffix|Implicit|Enchant|Rune|Corrupted Implicit|Master Crafted|Fractured|Desecrated)?\s*Modifier(?:\s+"([^"]+)")?(?:\s*\(Tier:\s*(\d+)\))?.*\}$/i;
-const INLINE_ROLL_RANGE_RE = /([+-]?\d+(?:\.\d+)?)\([+-]?\d+(?:\.\d+)?-[+-]?\d+(?:\.\d+)?\)/g;
+const INLINE_ROLL_RANGE_RE = /(?<!\d)([+-]?\d+(?:\.\d+)?)\([+-]?\d+(?:\.\d+)?-[+-]?\d+(?:\.\d+)?\)/g;
 const AUGMENTED_PAREN_RE = /\s*\(augmented\)/gi;
 const REMINDER_LINE_RE = /^\([^)]+\)$/;
 
@@ -279,11 +280,7 @@ export function parsePobItemDetails(
   rawText: string,
   options?: { variant?: string },
 ): PobParsedItemDetails {
-  const lines = rawText
-    .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n')
-    .split('\n')
-    .map((l) => l.trim());
+  const lines = splitItemLines(rawText);
 
   let rarity = 'Rare';
   let itemClass: string | undefined;
@@ -662,11 +659,9 @@ export function parsePobItemDetails(
  * @returns Clean PoB-compatible item text block.
  */
 export function normalizeClipboardItemForPob(rawClipboardText: string): string {
-  const lines = rawClipboardText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   const out: string[] = [];
 
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
+  for (const trimmed of splitItemLines(rawClipboardText)) {
     if (!trimmed) continue;
     if (ADVANCED_HEADER_LINE_RE.test(trimmed)) continue;
     if (REMINDER_LINE_RE.test(trimmed)) continue;

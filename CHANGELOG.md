@@ -44,6 +44,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Hotkeys can use punctuation and Shift+number keys, and the recorder refuses keys that would never fire or would fire while you type.
 - Price checks and search pastes put a copied image or file back on the clipboard.
 - Search text sent to the game is limited to the 250 characters its search box accepts, and two quick sends can no longer mix.
+- A crafted Path of Building share code, `pobb.in` link or item text can no longer freeze the app.
 - Installers now ship the bundled offline PoB runtime: `electron-builder.yml` resolved its `extraResources` paths from the wrong folder, so packaged builds silently left the snapshot out and needed a GitHub download on first launch.
 - PoB passive tree: upstream mastery artwork placeholders (`isOnlyImage`) are no longer drawn as 435 allocatable phantom nodes, and pathing keeps the main tree and each ascendancy in separate point pools (main-tree clicks could previously path into an ascendancy).
 - PoB level-up guidance ignores party members' level-ups from `Client.txt` (the player's character is `trackedCharacterName`, or learned from the first level-up matching the active build's class), and character names are no longer written to the dev log.
