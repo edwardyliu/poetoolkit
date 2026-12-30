@@ -61,7 +61,7 @@ const OPT_STOP_KEYWORDS = new Set([
 
 /**
  * Desugars `PathOfBuilding-PoE2`'s Pluto/LuaJIT extensions (`+=`/`-=`/`..=`, loop `continue`,
- * optional chaining `?.prop` / `?.[expr]`, and arrow lambdas `|a, b| -> expr`) into standard
+ * `const` declarations, optional chaining `?.prop` / `?.[expr]` / `?.:method()`, and arrow lambdas `|a, b| -> expr`) into standard
  * Lua 5.2 while preserving exact line numbers for stack traces.
  *
  * @param src - Raw upstream Lua source file text.
@@ -84,7 +84,8 @@ export function transpilePobLua(src: string): string {
   const hasContinue = /\bcontinue\b/.test(text);
   const hasOptChain = /\?\./.test(text);
   const hasArrow = /\|[^|\n]*\|\s*->/.test(text);
-  if (!hasCompound && !hasContinue && !hasOptChain && !hasArrow) return text;
+  const hasConst = /\bconst\s+[A-Za-z_]/.test(text);
+  if (!hasCompound && !hasContinue && !hasOptChain && !hasArrow && !hasConst) return text;
 
   const tokens: LuaToken[] = [];
   const n = text.length;
@@ -230,6 +231,20 @@ export function transpilePobLua(src: string): string {
     for (let k = idx + 1; k < tokens.length; k++) if (!isTrivia(tokens[k])) return k;
     return -1;
   };
+
+  // Pass 0: `const name = ...` -> `local name = ...`. `const` is only a keyword where a statement can
+  // start and a name follows, so a variable that happens to be called `const` is left alone.
+  if (hasConst) {
+    for (let idx = 0; idx < tokens.length; idx++) {
+      if (tokens[idx].kind !== 'ident' || tokens[idx].text !== 'const') continue;
+      const next = nextSigIdx(idx);
+      if (next < 0 || tokens[next].kind !== 'ident') continue;
+      if (STMT_BOUNDARY_KEYWORDS.has(tokens[next].text)) continue;
+      const prev = prevSigIdx(idx);
+      if (prev >= 0 && tokens[prev].kind === 'op' && !/^(?:[;)\]}]|::)$/.test(tokens[prev].text)) continue;
+      tokens[idx].text = 'local';
+    }
+  }
 
   // Pass 1: Desugar standalone loop `continue` -> `goto __pob_c<id>__`
   if (hasContinue) {
@@ -409,6 +424,7 @@ export function transpilePobLua(src: string): string {
   }
 
   // Pass 3: Desugar optional chaining `lhs?.prop` / `lhs?.[expr]` -> `__pob_optget(lhs, ...)`
+  // and `lhs?.:method(args)` -> `__pob_optcall(lhs, "method", args)`
   if (hasOptChain) {
     for (let idx = 0; idx < tokens.length; idx++) {
       if (tokens[idx].kind !== 'op' || tokens[idx].text !== '?.') continue;
@@ -459,6 +475,27 @@ export function transpilePobLua(src: string): string {
           break;
         }
         break;
+      }
+
+      const colon = nextSigIdx(idx);
+      if (colon >= 0 && tokens[colon].text === ':') {
+        const method = nextSigIdx(colon);
+        const open = method < 0 ? -1 : nextSigIdx(method);
+        if (open < 0 || lhsStart < 0 || tokens[method].kind !== 'ident' || tokens[open].text !== '(') continue;
+        const lhsSrc = tokens
+          .slice(lhsStart, lhsEnd + 1)
+          .map((t) => t.text)
+          .join('');
+        const firstArg = nextSigIdx(open);
+        const separator = firstArg >= 0 && tokens[firstArg].text !== ')' ? ', ' : '';
+        const lineBreaks = tokens
+          .slice(lhsEnd + 1, open)
+          .map((t) => t.text.replace(/[^\n]/g, ''))
+          .join('');
+        tokens[lhsStart].text = `__pob_optcall(${lhsSrc}, "${tokens[method].text}"${separator}${lineBreaks}`;
+        // The arguments stay as separate tokens, so chains inside them are desugared too.
+        for (let clearIdx = lhsStart + 1; clearIdx <= open; clearIdx++) tokens[clearIdx].text = '';
+        continue;
       }
 
       const keys: string[] = [];
@@ -605,6 +642,11 @@ function __pob_optget(obj, ...)
     cur = cur[select(i, ...)]
   end
   return cur
+end
+
+function __pob_optcall(obj, method, ...)
+  if obj == nil then return nil end
+  return obj[method](obj, ...)
 end
 
 unpack = unpack or table.unpack

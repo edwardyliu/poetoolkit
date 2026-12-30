@@ -41,6 +41,24 @@ describe('transpilePobLua', () => {
     expect(out.split('\n')).toHaveLength(src.split('\n').length);
   });
 
+  it('desugars optional method calls (?.:) with and without arguments', () => {
+    const src = [
+      'name = (name:match("^(.-)%s+%d+$") or name)?.:lower()',
+      'local x = a.b?.:find(c?.d, 1)',
+      'local y = a',
+      '  ?.:run()',
+    ].join('\n');
+    const out = transpilePobLua(src).split('\n');
+    expect(out[0]).toBe('name = __pob_optcall((name:match("^(.-)%s+%d+$") or name), "lower")');
+    expect(out[1]).toBe('local x = __pob_optcall(a.b, "find", __pob_optget(c, "d"), 1)');
+    expect(out).toHaveLength(4);
+  });
+
+  it('treats const as local only where it declares a name', () => {
+    const src = ['const inc, more = f()', 'local const = 1', 'x = const y = 2', 't.const = const', '-- const a'].join('\n');
+    expect(transpilePobLua(src)).toBe(src.replace('const inc', 'local inc'));
+  });
+
   it('desugars Pluto arrow lambdas (|a, b| -> expr) into standard Lua functions', () => {
     const src = 'local fn = |a, b| -> a + b\nlocal zero = || -> 42';
     const out = transpilePobLua(src);
