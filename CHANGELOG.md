@@ -84,6 +84,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Vendor dialogue opens the vendor search panel only in towns and hideouts, so an NPC or player speaking during a fight no longer takes focus from the game.
 - Dragging or resizing from inside a panel and releasing outside it no longer closes the overlay.
 - The Town Quick Bar shows in The Refuge, The Khari Bazaar and The Glade, and no longer in the Vastiri Outskirts.
+- Exporting a shared PoB build with an oversized item line to a `.build` file no longer freezes the app.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

@@ -11,6 +11,7 @@
  * @module
  */
 import { z } from 'zod';
+import { splitItemLines } from '../item-parser/lines.js';
 import {
   PobBuildDocumentSchema,
   type PobBuildDocument,
@@ -429,7 +430,7 @@ function extractItemModLines(
   itemName: string,
   baseType: string,
 ): { implicits: string[]; explicits: string[] } {
-  const rawLines = rawText.replace(/\r\n/g, '\n').split('\n');
+  const rawLines = splitItemLines(rawText);
   const implicits: string[] = [];
   const explicits: string[] = [];
   const nameLower = itemName.trim().toLowerCase();
@@ -439,8 +440,7 @@ function extractItemModLines(
   let seenImplicitsHeader = false;
   let implicitsRemaining = 0;
 
-  for (const rawLine of rawLines) {
-    const trimmed = rawLine.trim();
+  for (const trimmed of rawLines) {
     if (!trimmed || trimmed === '--------') continue;
     const lower = trimmed.toLowerCase();
     if (lower.startsWith('implicits:')) {
