@@ -17,6 +17,12 @@ import { ECONOMY_CACHE_TTL_MS, TRADE_STATIC_TTL_MS } from '../constants.js';
 import type { MainContext } from '../context.js';
 import type { ParsedItemResponse } from '../ipc-contract.js';
 
+/** How long a price check waits for the Trade2 registries before it opens without them. */
+const REGISTRY_WAIT_MS = 1_000;
+
+/** Registry loads still running, so repeated price checks share one. */
+const registryLoads = new WeakMap<MainContext, Promise<void>>();
+
 /** Which SQLite caches were fresh enough to hydrate the services at startup. */
 export interface SqliteHydrationResult {
   /** The poe.ninja snapshot for the league was cached. */
@@ -95,12 +101,22 @@ export async function refreshAndCacheEconomy(
 
 /**
  * Loads the Trade2 item registry and stat dictionary when they are empty (or always when
- * `force`), caching each in SQLite.
+ * `force`), caching each in SQLite. Calls without `force` share a load that is already running.
  *
  * @param ctx - Host context.
  * @param force - Reload even when already loaded.
  */
 export async function ensureStaticRegistriesLoaded(ctx: MainContext, force = false): Promise<void> {
+  if (force) return loadStaticRegistries(ctx, true);
+  let load = registryLoads.get(ctx);
+  if (!load) {
+    load = loadStaticRegistries(ctx, false).finally(() => registryLoads.delete(ctx));
+    registryLoads.set(ctx, load);
+  }
+  return load;
+}
+
+async function loadStaticRegistries(ctx: MainContext, force: boolean): Promise<void> {
   const { localDb } = ctx;
   const trade = ctx.services.trade;
   if (force || trade.getKnownBaseTypes().length === 0) {
@@ -127,9 +143,21 @@ export async function ensureStaticRegistriesLoaded(ctx: MainContext, force = fal
   }
 }
 
+/** Waits for the registries, but only briefly: a slow load finishes in the background. */
+async function waitForStaticRegistries(ctx: MainContext): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const load = ensureStaticRegistriesLoaded(ctx).catch((err: unknown) => {
+    ctx.log('warn', 'MARKET', 'registries:load-failed', { error: err });
+  });
+  await Promise.race([load, new Promise((resolve) => (timer = setTimeout(resolve, REGISTRY_WAIT_MS)))]);
+  clearTimeout(timer);
+}
+
 /**
  * Turns a parsed item into the price-check payload: canonical base type, poe.ninja instant
- * price, sell estimate, Trade2 stat IDs for each mod, and external links.
+ * price, sell estimate, Trade2 stat IDs for each mod, and external links. When the Trade2
+ * registries are still loading after a second, it goes on without them, so the canonical base type
+ * and stat IDs may be missing.
  *
  * @param ctx - Host context.
  * @param item - Parsed item, or `null` when nothing was captured.
@@ -144,7 +172,7 @@ export async function enrichParsedItem(
   }
   const { economy, trade } = ctx.services;
   if (!process.env.POETOOLKIT_SMOKE_TEST && !process.env.POETOOLKIT_CAPTURE_DIR) {
-    await ensureStaticRegistriesLoaded(ctx, false);
+    await waitForStaticRegistries(ctx);
   }
   const resolved = trade.resolveCanonicalBaseType(item);
   const normalizedItem: ParsedItem =

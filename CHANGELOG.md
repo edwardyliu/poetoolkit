@@ -82,6 +82,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Changing the Path of Building repository after an update check no longer installs the update from the old repository.
 - Network paths for `Client.txt` and the `BuildPlanner` folder must now be chosen with **Browse**. Paths you saved earlier keep working.
 - Opening another player's profile in the sign-in window no longer saves that player as your account.
+- Price check opens within about a second of reading the item, even when pathofexile.com is slow to answer.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
