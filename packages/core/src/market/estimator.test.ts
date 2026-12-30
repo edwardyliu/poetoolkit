@@ -243,4 +243,18 @@ Expert Plate
       expect(estimate.quickSellExalted).toBeGreaterThan(0);
     }
   });
+
+  it('says that the price of an unidentified Unique is not for one specific item', () => {
+    const text = 'Item Class: Belts\nRarity: Unique\nUtility Belt\n--------\nItem Level: 80';
+    const reasoning = (clipboard: string, count: number) =>
+      estimateItemSellPrice({
+        item: parsePoE2Item(clipboard)!,
+        economy,
+        listings: Array.from({ length: count }, () => makeListing(5, 'exalted')),
+      }).reasoning;
+    for (const count of [1, 2]) {
+      expect(reasoning(`${text}\n--------\nUnidentified`, count)).toContain('every Unique on this base type');
+      expect(reasoning(text, count)).not.toContain('every Unique');
+    }
+  });
 });

@@ -268,6 +268,10 @@ export function estimateItemSellPrice(options: {
   // Listings do not say how many items their price covers, so it is not multiplied by the stack
   const unitLabel = stackMult > 1 ? ' each' : '';
   const unitNote = stackMult > 1 ? ` Price is per unit, not for your stack of ${stackMult}.` : '';
+  const unidentifiedNote =
+    item.unidentified && item.rarity === 'Unique'
+      ? ' The item is unidentified, so these are prices of every Unique on this base type.'
+      : '';
 
   // 1. Live comparable Trade2 listings take priority for Rare/Magic/Modded items (and verify Uniques)
   const normalizedPrices: number[] = [];
@@ -329,7 +333,7 @@ export function estimateItemSellPrice(options: {
       trimmedOutliers,
       recommendedLabel: `~${fairStr}${unitLabel}`,
       rangeLabel: rangeStr,
-      reasoning: `Trimmed median across ${originalCount} live listings${filterNote} (normalized at 1 Div = ${displayNumber(divToEx)} Ex${trimmedOutliers > 0 ? `, ${trimmedOutliers} outlier${trimmedOutliers === 1 ? '' : 's'} excluded` : ''}).${unitNote}`,
+      reasoning: `Trimmed median across ${originalCount} live listings${filterNote} (normalized at 1 Div = ${displayNumber(divToEx)} Ex${trimmedOutliers > 0 ? `, ${trimmedOutliers} outlier${trimmedOutliers === 1 ? '' : 's'} excluded` : ''}).${unitNote}${unidentifiedNote}`,
       affixSummary,
     };
   }
@@ -377,7 +381,7 @@ export function estimateItemSellPrice(options: {
       sampleCount: 1,
       trimmedOutliers: 0,
       recommendedLabel: `~${formatExaltedOrDivine(onlyEx, divToEx)}${unitLabel}`,
-      reasoning: `Only 1 comparable listing found — broaden mod filters slightly for a stronger price range.${unitNote}`,
+      reasoning: `Only 1 comparable listing found — broaden mod filters slightly for a stronger price range.${unitNote}${unidentifiedNote}`,
       affixSummary,
     };
   }
