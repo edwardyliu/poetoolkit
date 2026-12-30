@@ -207,4 +207,15 @@ describe('Poe2WikiClient & Guide Hub Helpers', () => {
     });
     expect(await throwErrClient.fetchArticleSummary('Count Geonor')).toBeNull();
   });
+
+  it('gives every request a timeout, so a stalled wiki cannot hang a search', async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    const client = new Poe2WikiClient(async (_url, init) => {
+      signals.push(init?.signal);
+      throw new Error('aborted');
+    });
+    await client.searchArticles('Geonor');
+    await client.fetchArticleSummary('Count Geonor');
+    expect(signals).toEqual([expect.any(AbortSignal), expect.any(AbortSignal)]);
+  });
 });

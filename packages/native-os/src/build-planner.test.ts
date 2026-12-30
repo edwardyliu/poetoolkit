@@ -28,6 +28,28 @@ function makeTempDir(prefix: string): string {
 }
 
 describe('BuildPlanner cross-platform paths & atomic .build file I/O', () => {
+  it('keeps every Linux game path in the Proton prefix that exists', () => {
+    const home = makeTempDir('linux-home-');
+    vi.spyOn(os, 'homedir').mockReturnValue(home);
+    try {
+      const paths = new FuturePlatformPaths('linux');
+      const gameDir = (...steam: string[]) =>
+        path.join(home, ...steam, 'steamapps', 'compatdata', '2694490', 'pfx', 'drive_c', 'users', 'steamuser', 'Documents', 'My Games', 'Path of Exile 2');
+      const expectAllIn = (dir: string) => {
+        expect(paths.getLootFilterDirectory()).toBe(dir);
+        expect(paths.getGameConfigPath()).toBe(path.join(dir, 'poe2_production_Config.ini'));
+        expect(paths.getBuildPlannerDirectory()).toBe(path.join(dir, 'BuildPlanner'));
+      };
+      expectAllIn(gameDir('.local', 'share', 'Steam'));
+      fs.mkdirSync(gameDir('.steam', 'steam'), { recursive: true });
+      expectAllIn(gameDir('.steam', 'steam'));
+      fs.mkdirSync(gameDir('.local', 'share', 'Steam'), { recursive: true });
+      expectAllIn(gameDir('.local', 'share', 'Steam'));
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('resolves Windows, Linux/SteamOS, macOS default BuildPlanner directories and respects overrides', () => {
     const winPaths = new WindowsPlatformPaths();
     expect(winPaths.getBuildPlannerDirectory()).toMatch(
@@ -36,7 +58,7 @@ describe('BuildPlanner cross-platform paths & atomic .build file I/O', () => {
 
     const linuxPaths = new FuturePlatformPaths('linux');
     expect(linuxPaths.getBuildPlannerDirectory()).toMatch(
-      /compatdata[\\/]2315204395[\\/]pfx[\\/]drive_c[\\/]users[\\/]steamuser[\\/]Documents[\\/]My Games[\\/]Path of Exile 2[\\/]BuildPlanner$/,
+      /compatdata[\\/]2694490[\\/]pfx[\\/]drive_c[\\/]users[\\/]steamuser[\\/]Documents[\\/]My Games[\\/]Path of Exile 2[\\/]BuildPlanner$/,
     );
 
     const macPaths = new FuturePlatformPaths('darwin');

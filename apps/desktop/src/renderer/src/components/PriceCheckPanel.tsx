@@ -539,6 +539,11 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
                         Corrupt
                       </span>
                     )}
+                    {item.sanctified && (
+                      <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                        Sanctified
+                      </span>
+                    )}
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-300">
                     <span>{item.baseType}</span>
