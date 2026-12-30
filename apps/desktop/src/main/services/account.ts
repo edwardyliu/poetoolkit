@@ -168,7 +168,7 @@ export async function openPoeAuthWindow(
       if (!account) {
         const headerHtml = (await authWin.webContents.executeJavaScript(
           `(() => {
-            const el = document.querySelector('#loggedInStatus');
+            const el = document.querySelector('#loggedInStatus, .loggedInStatus, #statusBar .profile-link');
             return el ? el.outerHTML : '';
           })()`,
         )) as string;

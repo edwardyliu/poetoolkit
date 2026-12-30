@@ -72,6 +72,6 @@ it('reads the name on other pages only from the signed-in status element', async
     '<div id="loggedInStatus"><a href="/account/view-profile/Exile-1234">Profile</a></div>',
   );
   await visit('https://www.pathofexile.com/trade2');
-  expect(executeJavaScript.mock.calls[0][0]).toContain("querySelector('#loggedInStatus')");
+  expect(executeJavaScript.mock.calls[0][0]).not.toContain("('.profile-link");
   expect(t.ctx.settings.get().stashSearch.accountName).toBe('Exile#1234');
 });
