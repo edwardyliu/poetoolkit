@@ -19,6 +19,7 @@ let cells: Cell[] = [];
 let cursor = 0;
 let dirty = false;
 let effects: Array<() => void> = [];
+const mounted = new Set<() => void>();
 
 const changed = (a?: readonly unknown[], b?: readonly unknown[]) =>
   !a || !b || a.length !== b.length || a.some((v, i) => !Object.is(v, b[i]));
@@ -127,6 +128,12 @@ export function mount(element: ReactNode) {
     flush();
   };
 
+  const unmount = () => {
+    [...instances.keys()].forEach(drop);
+    mounted.delete(unmount);
+  };
+  mounted.add(unmount);
+
   flush();
   return {
     query,
@@ -143,6 +150,11 @@ export function mount(element: ReactNode) {
       await new Promise((resolve) => setTimeout(resolve, 0));
       flush();
     },
-    unmount: () => [...instances.keys()].forEach(drop),
+    unmount,
   };
+}
+
+/** Unmounts everything still mounted. Call after each test, so no timer outlives its test. */
+export function unmountAll(): void {
+  for (const unmount of [...mounted]) unmount();
 }

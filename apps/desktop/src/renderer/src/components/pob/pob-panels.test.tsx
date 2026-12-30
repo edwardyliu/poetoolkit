@@ -1,7 +1,7 @@
 import React from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createBlankPobBuild, createDefaultPluginRegistry, type PobBuildDocument } from '@poetoolkit/core';
-import { mount } from '../../testing/mount.js';
+import { mount, unmountAll } from '../../testing/mount.js';
 import { useToolkitStore as store } from '../../store/useToolkitStore.js';
 import { PassiveTreeOverlay } from './PassiveTreeOverlay.js';
 import { PobMigrationGuide } from './PobMigrationGuide.js';
@@ -64,7 +64,10 @@ beforeEach(() => {
   vi.stubGlobal('window', { poetoolkit: api });
   store.setState({ plugins: createDefaultPluginRegistry().listSnapshots() });
 });
-afterEach(() => store.setState(store.getInitialState(), true));
+afterEach(() => {
+  unmountAll();
+  store.setState(store.getInitialState(), true);
+});
 afterAll(() => vi.unstubAllGlobals());
 
 const show = (doc: PobBuildDocument) =>

@@ -7,7 +7,7 @@ import {
   POE2_SAMPLE_ITEMS,
   type AppSettings,
 } from '@poetoolkit/core';
-import { mount } from '../testing/mount.js';
+import { mount, unmountAll } from '../testing/mount.js';
 import { useToolkitStore as store } from '../store/useToolkitStore.js';
 import { getRendererPlugin } from '../plugins/index.js';
 import { ItemLookupPanel } from './ItemLookupPanel.js';
@@ -47,7 +47,10 @@ beforeEach(() => {
   vi.stubGlobal('document', { getElementById: () => null });
   store.setState({ plugins: createDefaultPluginRegistry().listSnapshots() });
 });
-afterEach(() => store.setState(store.getInitialState(), true));
+afterEach(() => {
+  unmountAll();
+  store.setState(store.getInitialState(), true);
+});
 afterAll(() => vi.unstubAllGlobals());
 
 const settings = () => store.getState().settings;
