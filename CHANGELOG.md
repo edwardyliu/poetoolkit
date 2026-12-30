@@ -103,6 +103,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Price check: unidentified Uniques are searched by base type, so the results cover every Unique on that base.
 - Price check: flavour text of corrupted or priced Uniques is no longer listed as modifiers, catalyst quality is read, and modifiers marked "Unscalable Value" can be searched.
 - Codex: campaign rewards no longer mention the removed Cruel difficulty, and the Valley of the Titans reward is up to date.
+- Community Addons work when PoEToolkit is installed in a folder with `~`, `[` or `]` in its path.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
