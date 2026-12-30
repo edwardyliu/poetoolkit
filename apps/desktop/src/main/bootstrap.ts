@@ -32,6 +32,7 @@ import {
   type MainContext,
   type MainServices,
 } from './context.js';
+import { PACKAGED_CSP } from './csp.js';
 import { createDesktopDebugLogger, type DesktopDebugLoggerHandle } from './debug-logger.js';
 import { runScreenshotCapture, runSmokeTest } from './diagnostics.js';
 import { handleHotkeyAction, registerHotkeys } from './hotkeys.js';
@@ -89,9 +90,7 @@ function installPackagedContentSecurityPolicy(): void {
       callback({
         responseHeaders: {
           ...details.responseHeaders,
-          'Content-Security-Policy': [
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: pob-asset:; connect-src 'self' pob-asset:; object-src 'none'; base-uri 'self';",
-          ],
+          'Content-Security-Policy': [PACKAGED_CSP],
         },
       });
       return;
@@ -100,10 +99,16 @@ function installPackagedContentSecurityPolicy(): void {
   });
 }
 
+/** Denies every web permission: the overlay needs none, and Electron would grant them to any page. */
+function denyWebPermissions(): void {
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+}
+
 /**
  * Starts the Main process. Call once, after `app.whenReady()`.
  *
- * Order: dev logger and (packaged) CSP; native bridge; SQLite, settings, and one-time settings
+ * Order: dev logger, (packaged) CSP, and web permissions; native bridge; SQLite, settings, and one-time settings
  * migrations; plugin registry;
  * network services hydrated from SQLite; IPC handlers, window, tray, and bridge events; overlay
  * attach, input start, and hotkeys; `Client.txt` tailing; then either an isolated capture or
@@ -130,12 +135,13 @@ export async function bootstrap(resources: MainResources): Promise<void> {
     electron: process.versions.electron,
     platform: process.platform,
     isPackaged: app.isPackaged,
-    logFile: debug.logFilePath,
+    hasLogFile: Boolean(debug.logFilePath),
   });
 
   if (app.isPackaged) {
     installPackagedContentSecurityPolicy();
   }
+  denyWebPermissions();
 
   const nativeBridge = createNativeOSBridge();
   resources.nativeBridge = nativeBridge;
@@ -300,7 +306,7 @@ export async function bootstrap(resources: MainResources): Promise<void> {
   log('info', 'APP', 'bootstrap:ready', {
     overlayDriver: nativeBridge.overlay.driverName,
     inputDriver: nativeBridge.input.driverName,
-    clientLogPath: settings.get().clientLogPath || null,
+    hasClientLog: Boolean(settings.get().clientLogPath),
     durationMs: Date.now() - bootStartMs,
   });
 

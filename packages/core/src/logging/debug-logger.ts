@@ -59,6 +59,17 @@ export interface DebugModeOptions {
 }
 
 const SENSITIVE_KEY_PATTERN = /(cookie|poesessid|authorization|token|password|secret|apikey|api_key)/i;
+/** Keys that hold an account name or a local path. Exact names, so harmless keys stay readable. */
+const PRIVATE_KEYS: ReadonlySet<string> = new Set([
+  'accountName',
+  'logFile',
+  'logFilePath',
+  'debugLogPath',
+  'clientLogPath',
+  'customBrowserPath',
+  'filePath',
+  'installPath',
+]);
 const MAX_STRING_LEN = 180;
 const MAX_ARRAY_LEN = 12;
 const MAX_DEPTH = 4;
@@ -114,7 +125,7 @@ function sanitizeValue(value: unknown, depth: number, seen: WeakSet<object>): un
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (v === undefined) continue;
-      if (SENSITIVE_KEY_PATTERN.test(k)) {
+      if (SENSITIVE_KEY_PATTERN.test(k) || PRIVATE_KEYS.has(k)) {
         out[k] = '[REDACTED]';
       } else {
         out[k] = sanitizeValue(v, depth + 1, seen);
@@ -126,7 +137,7 @@ function sanitizeValue(value: unknown, depth: number, seen: WeakSet<object>): un
 }
 
 /**
- * Strips sensitive credential fields, breaks circular refs, and truncates verbose strings
+ * Strips credentials, account names, and local paths by key, breaks circular refs, and truncates verbose strings
  * so debug logs stay compact, safe, and readable.
  */
 export function sanitizeDebugMeta(
