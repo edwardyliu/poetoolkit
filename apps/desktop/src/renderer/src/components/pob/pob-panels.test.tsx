@@ -54,6 +54,7 @@ const api = {
   pobSaveSnapshot: vi.fn(),
   pobRestoreSnapshot: vi.fn(),
   pobDeleteSnapshot: vi.fn(),
+  pobDeleteBuild: vi.fn(),
   pobGetMigrationProgress: vi.fn(async () => []),
 };
 
@@ -251,7 +252,8 @@ it('reports failed snapshot actions', async () => {
     ['Restore', api.pobRestoreSnapshot],
     ['Delete snapshot Act 1', api.pobDeleteSnapshot],
   ] as const) {
-    call.mockRejectedValue(new Error(`${name} failed`));
+    call.mockRejectedValueOnce(new Error(`${name} failed`));
+    api.pobSaveSnapshot.mockResolvedValue({ id: 'backup', buildId: 'a', label: 'Backup', level: 5 });
     view.click(name);
     await view.settle();
     expect(toast()).toBe(`${name} failed`);
@@ -312,4 +314,64 @@ it.each([[1, 1], [2, 2], [3, 2]])('keeps the main skill when group %i is removed
   view.click('Skills & Config (3)');
   view.click(`Remove skill group ${removed}`);
   expect(api.pobSaveBuild.mock.calls[0][0].mainSocketGroup).toBe(main);
+});
+
+it('saves the current build before restoring a snapshot, and restores nothing if that fails', async () => {
+  show(blank);
+  api.pobListSnapshots.mockResolvedValue([{ id: 's', buildId: 'a', label: 'Act 1', level: 5 }]);
+  const view = mount(<PobPanel />);
+  view.click('Snapshots & Notes');
+  await view.settle();
+  api.pobSaveSnapshot.mockRejectedValueOnce(new Error('disk full'));
+  view.click('Restore');
+  await view.settle();
+  expect(toast()).toBe('disk full');
+  expect(api.pobRestoreSnapshot).not.toHaveBeenCalled();
+
+  api.pobSaveSnapshot.mockResolvedValueOnce({ id: 'n', buildId: 'a', label: 'Before restoring Act 1', level: 50 });
+  view.click('Restore');
+  expect(view.get('Restore').props.disabled).toBe(true);
+  await view.settle();
+  expect(api.pobSaveSnapshot).toHaveBeenLastCalledWith('a', 'Before restoring Act 1');
+  expect(api.pobRestoreSnapshot).toHaveBeenCalledExactlyOnceWith('a', 's');
+  expect(view.query('Delete snapshot Before restoring Act 1')).toBeDefined();
+  expect(view.get('Restore').props.disabled).toBe(false);
+});
+
+it('deletes a build only after a confirmation that names it', () => {
+  const trash = 'Delete active build and remove its synced .build files';
+  show(blank);
+  api.pobDeleteBuild.mockReturnValue(new Promise(() => {}));
+  const view = mount(<PobPanel />);
+  const confirm = () => view.query('Delete build');
+  const leaveTo = (inside: boolean) => {
+    const group = view.all().find((n) => n.props['aria-label'] === 'Confirm build deletion')!;
+    (group.props.onBlur as (e: unknown) => void)({ currentTarget: { contains: () => inside }, relatedTarget: null });
+  };
+  view.click(trash);
+  expect(view.text()).toContain('Delete "Target"?');
+  leaveTo(true);
+  expect(confirm()).toBeDefined();
+  leaveTo(false);
+  expect(confirm()).toBeUndefined();
+
+  view.click(trash);
+  view.click('Passives (0)');
+  expect(confirm()).toBeUndefined();
+
+  view.click(trash);
+  show({ ...blank, id: 'b', name: 'Other' });
+  expect(confirm()).toBeUndefined();
+  show(blank);
+  expect(confirm()).toBeUndefined();
+
+  view.click(trash);
+  store.setState({ pobBusy: true });
+  expect(view.get(trash).props.disabled).toBe(true);
+  expect(confirm()!.props.disabled).toBe(true);
+  store.setState({ pobBusy: false });
+  expect(api.pobDeleteBuild).not.toHaveBeenCalled();
+  view.click('Delete build');
+  expect(api.pobDeleteBuild).toHaveBeenCalledExactlyOnceWith('a');
+  expect(confirm()).toBeUndefined();
 });
