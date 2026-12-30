@@ -110,6 +110,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PoB gear view and migration guide: Uniques imported from an in-game `.build` file show their current modifiers instead of an old version's.
 - Switching league twice in quick succession no longer leaves the prices of the league you switched away from.
 - Regex search: **Any Shield / Buckler** no longer highlights every item with Energy Shield, and **Any Body Armour** no longer highlights Armour modifiers on other items. Presets saved earlier keep their old expression until saved again.
+- Price check: open affix slots are counted correctly for Rare jewels, and corrupted or mirrored items show none.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
