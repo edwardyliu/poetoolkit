@@ -74,6 +74,8 @@ export interface PobActiveBuildChangedPayload {
   summary: PobCalculationSummary | null;
   /** Updated saved-build list. */
   builds: PobSavedBuildMeta[];
+  /** Why a background recalculation failed; the build itself was saved. */
+  calculationError?: string;
 }
 
 /** Result returned by build-mutating PoB operations (`pob:createBuild`, `pob:saveBuild`, etc.). */
@@ -123,7 +125,7 @@ export interface PobSyncToBuildPlannerRequest {
 
 /** Metadata of one `.build` file written to PoE 2's `BuildPlanner` folder. */
 export interface PobSyncedBuildPlannerFile {
-  /** Sanitized `.build` filename. */
+  /** File name actually written. Differs from the build name when another file already uses it. */
   filename: string;
   /** Absolute file path written on disk. */
   filePath: string;
@@ -216,7 +218,7 @@ export interface PobDeleteBuildResult {
   activeBuild: PobBuildDocument | null;
   /** Cached summary of the newly active build, or `null`. */
   activeSummary: PobCalculationSummary | null;
-  /** Basenames of synced `.build` files removed from PoE 2's `BuildPlanner` folder. */
+  /** Basenames of synced `.build` files removed from the folders they were written to. */
   deletedPlannerFiles?: string[];
 }
 

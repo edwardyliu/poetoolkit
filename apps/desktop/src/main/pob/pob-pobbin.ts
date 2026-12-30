@@ -92,7 +92,7 @@ export async function fetchPobbInShareCode(
     throw new Error('Invalid pobb.in link. Expected https://pobb.in/<id> or https://pobb.in/u/<user>/<id>.');
   }
 
-  const cacheKey = `pob:pobbin:${parsed.canonicalUrl.toLowerCase()}`;
+  const cacheKey = `pob:pobbin:${parsed.canonicalUrl}`;
   const cached = localDb?.getCachedApi<string>(cacheKey);
   if (cached && cached.trim().length > 0) {
     return { shareCode: cached.trim(), canonicalUrl: parsed.canonicalUrl };

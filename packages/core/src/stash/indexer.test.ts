@@ -555,6 +555,30 @@ describe('Stash Indexer & Cross-Tab Regex Evaluator', () => {
     expect(partial.truncated).toBe(true);
     expect(partial.error).toContain('Partial sync');
 
+    // A connection that drops part-way keeps the downloaded items in the same way
+    let dropAttempt = 0;
+    const droppedProvider = new Trade2PublicStashProvider(async (url) => {
+      const isSearch = url.includes('/search/');
+      if (!isSearch && ++dropAttempt > 1) throw new Error('network down');
+      return {
+        ok: true,
+        status: 200,
+        headers: makeHeaders({}),
+        json: async () =>
+          isSearch
+            ? { id: 'q', result: ids, total: 12 }
+            : { result: [{ id: 'x1', listing: { stash: { name: 'Q1' } }, item: { typeLine: 'Bow' } }] },
+        text: async () => '',
+      };
+    }, new GggDynamicRateLimiter({ safetyBufferMs: 0 }));
+    expect(await droppedProvider.syncStash({ accountName: 'A#1', league: 'Standard' })).toMatchObject({
+      tabs: ['Q1'],
+      items: [{ id: 'x1' }],
+      totalReportedByApi: 12,
+      truncated: true,
+      error: 'Partial sync (1 items) — network down',
+    });
+
     // First fetch batch failure -> clean error
     const firstFetchFail = new Trade2PublicStashProvider(async (url) => {
       if (url.includes('/search/')) {

@@ -88,7 +88,7 @@ PoEToolkit is a TypeScript npm-workspaces monorepo. Dependencies point one way:
 
 ## Community routes
 
-Keep route files data-only. The contracts live in `packages/core/src/addons/`. The trusted handler in `apps/desktop/src/main/ipc/addons.ts` owns file access, grants and persistence. Run `npm run routes:kit` and check both examples after schema changes.
+Keep route files data-only. The contracts live in `packages/core/src/addons/`. The trusted handler in `apps/desktop/src/main/ipc/addons.ts` owns file access, grants and persistence. Run `npm run routes:check` after schema changes; it builds the kit and validates all three examples.
 
 ## 3. Conventions
 

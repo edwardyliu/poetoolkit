@@ -264,6 +264,18 @@ it.each([[-15, -18], [-10, -12], [40, 34]])('includes a roll of %i in its defaul
   expect(mount(<PriceCheckPanel />).get('Minimum for Roll').props.value).toBe(min);
 });
 
+it.each([true, false])('shows the minimum DPS of a weapon search (compact: %s)', (compactOverlay) => {
+  const item = { ...(first as { item: ParsedItem }).item, weapon: { totalDps: 100.5 } };
+  store.setState({ parsedItemResult: { item } as never });
+  const view = mount(<PriceCheckPanel compactOverlay={compactOverlay} />);
+  expect(view.text()).toContain('DPS ≥ 85');
+  const base = view.all().find((n) => n.type === 'input' && n.props.type === 'checkbox')!;
+  (base.props.onChange as (e: unknown) => void)({ target: { checked: false } });
+  expect(view.text()).not.toContain('DPS ≥');
+  store.setState({ parsedItemResult: { item: { ...item, weapon: undefined } } as never });
+  expect(view.text()).not.toContain('DPS ≥');
+});
+
 // ---- Stash rail ----
 
 it('marks stash rows Public with the keyboard, using one tab stop', async () => {
@@ -396,6 +408,20 @@ it('lets the user close a walkthrough that the search opened', async () => {
   view.click('Hide Walkthrough / Tips');
   view.change('Search the wiki', { value: 'beira ' });
   expect(view.text()).toContain('Bring cold resistance');
+});
+
+it.each([
+  ['poe2wiki', 'PoE2 Wiki', 'poe2wiki.net'],
+  ['poe2db', 'PoE2DB', 'poe2db.tw'],
+  ['maxroll', 'Maxroll', 'maxroll.gg'],
+  ['mobalytics', 'Mobalytics', 'mobalytics.gg'],
+])('names the site that Enter opens (%s)', (preferredGuideHub, name, host) => {
+  setPluginConfig('item-lookup', { preferredGuideHub });
+  store.setState((s) => ({ wikiSearchDraft: { ...s.wikiSearchDraft, query: 'beira' } }));
+  const input = mount(<ItemLookupPanel />).get('Search the wiki');
+  expect(input.props.placeholder).toContain(`(Enter -> ${name})`);
+  (input.props.onKeyDown as (e: unknown) => void)({ key: 'Enter' });
+  expect(api.openExternalUrl.mock.calls[0][0]).toContain(host);
 });
 
 it('opens the selected article when its summary is missing', async () => {

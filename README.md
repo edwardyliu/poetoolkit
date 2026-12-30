@@ -21,7 +21,7 @@
 
 Most Path of Exile overlay tools are monolithic or gate features behind paywalls, forcing players to juggle half a dozen separate apps and forcing developers to rebuild transparent windowing, global hooks, rate limiters, and local storage from scratch.
 
-**PoEToolkit** takes a different approach: it is a **lightweight, plugin-based overlay companion platform** for **Path of Exile 2**. The core host solves the hard desktop-overlay infrastructure once — transparent click-through rendering, window-scoped hotkeys, `Client.txt` event streaming, local WAL-mode SQLite caching, GGG ToS guardrails, and auto-updates — so **anyone can enable only what they want or build and plug in new tools without touching core internals.**
+**PoEToolkit** takes a different approach: it is a **lightweight, plugin-based overlay companion platform** for **Path of Exile 2**. The core host solves the hard desktop-overlay infrastructure once — transparent click-through rendering, global hotkeys, `Client.txt` event streaming, local WAL-mode SQLite caching, GGG ToS guardrails, and auto-updates — so **anyone can enable only what they want or build and plug in new tools without touching core internals.**
 
 ---
 
@@ -46,7 +46,7 @@ PoEToolkit ships with **five plugins** to cover essential day-one gameplay out o
 | `pob` | **Path of Building (PoE 2)** | `Ctrl+B` (panel), `Ctrl+Shift+T` (passive tree) | Upstream PathOfBuilding-PoE2 calculations, build import/export (codes, XML, `pobb.in`), item upgrade comparisons, passive tree overlay, migration guide, and Next Passive Nodes HUD widget. |
 | `community-addons` | **Community Addons** (off by default) | None | Local campaign route checklists, plus death and map session trackers. |
 
-Core host hotkeys: `Shift+F9` (Toggle HUD / Interactive) and `Shift+F10` (Open Settings & Plugins). All bindings are click-to-rebind in **Settings → General**.
+Core host hotkeys: `Shift+F9` (Toggle HUD / Interactive) and `Shift+F10` (Open Settings & Plugins). Hotkeys work in every program while PoEToolkit is running, not only in the game: `Ctrl+R` in your browser also opens the regex search. Click a binding in **Settings → General** to change it.
 
 > **Just the beginning:** These plugins are only the starting foundation. The platform is designed for the community to add new plugins — such as crafting simulators, loot filter editors, session profit trackers, or custom HUD widgets — directly on top of the host API.
 

@@ -99,6 +99,12 @@ export class BrowserWindow {
   static loadURL = anyMock();
   /** Whether `close` was called. */
   closed = false;
+  /** Window listeners added with `on`. */
+  listeners = new Map<string, AnyHandler>();
+  /** Records a window listener. */
+  on = (event: string, listener: AnyHandler) => this.listeners.set(event, listener);
+  /** Mocked `setTitle`. */
+  setTitle = anyMock();
   /** Mocked `removeMenu`. */
   removeMenu = anyMock();
   /** Mocked `loadFile`. */

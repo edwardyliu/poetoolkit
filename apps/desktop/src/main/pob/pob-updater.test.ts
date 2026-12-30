@@ -850,6 +850,21 @@ describe('pob-pobbin client', () => {
     expect(uploaded.url).toBe('https://pobb.in/AbCdEf1234');
   });
 
+  it('does not reuse a cached build for a link that differs only in letter case', async () => {
+    const localDb = makeDb();
+    const fetcher: FetchLike = vi.fn(async (url) => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () => ({}),
+      text: async () => `code for ${url}`,
+    }));
+    for (const id of ['AbCdEf', 'abcdef']) {
+      const { shareCode } = await fetchPobbInShareCode(`https://pobb.in/${id}`, fetcher, localDb);
+      expect(shareCode).toContain(`/${id}/`);
+    }
+  });
+
   it('blocks redirects off pobb.in, rejects oversized responses, and enforces case-collision ZIP security', async () => {
     const evilRedirectFetcher: FetchLike = vi.fn(async () => ({
       ok: true,

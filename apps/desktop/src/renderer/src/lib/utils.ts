@@ -6,6 +6,12 @@ export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
 
+/** Text of a failed IPC call for the user, without the wrapper Electron puts around Main's message. */
+export function errorMessage(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  return err.message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '') || fallback;
+}
+
 export function getRarityStyles(rarity: ItemRarity): {
   border: string;
   text: string;

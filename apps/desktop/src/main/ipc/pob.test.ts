@@ -14,7 +14,7 @@ import {
   type PobActiveBuildChangedPayload,
   type PobBuildMutationResult,
 } from '../services/pob.js';
-import { clipboard, dialog, invokeIpc, resetElectronMock } from '../testing/electron-mock.js';
+import { clipboard, dialog, invokeIpc, resetElectronMock, shell } from '../testing/electron-mock.js';
 import { createTestContext, type TestContext } from '../testing/fake-context.js';
 import { registerPluginHandlers } from './plugins.js';
 import { registerPobHandlers } from './pob.js';
@@ -371,6 +371,44 @@ describe('pob:* IPC handlers + PobService', () => {
     expect(refunded.doc.treeSpecs[0].nodes).toEqual([100, 102]);
   });
 
+  it('answers an equip once it is saved, and reports a calculation that fails afterwards', async () => {
+    const { doc } = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'Equip' });
+    const text = POE2_SAMPLE_ITEMS[0].clipboardText;
+    let fail!: (err: Error) => void;
+    vi.mocked(fakeEngine.calculateBuild).mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    const equipped = await invokeIpc<PobBuildMutationResult>('pob:equipItem', {
+      buildId: doc.id, slot: 'Weapon 1', rawOrPobItemText: text,
+    });
+    expect(equipped).toMatchObject({ summaryPending: true, doc: { items: [expect.anything()] } });
+    expect(t.ctx.services.pob.getBuild(doc.id)?.doc.items).toHaveLength(1);
+
+    await vi.waitFor(() => expect(fakeEngine.calculateBuild).toHaveBeenCalledTimes(2));
+    fail(new Error('Lua error'));
+    // The stored summary is from before the equip, so it is not sent as the result.
+    await vi.waitFor(() =>
+      expect(onActiveBuildChanged).toHaveBeenLastCalledWith(
+        expect.objectContaining({ calculationError: 'Lua error', summary: null }),
+      ),
+    );
+    const saved = await invokeIpc<PobBuildMutationResult>(
+      'pob:saveBuild', { ...equipped.doc, notes: 'x' }, { recalculate: false },
+    );
+    expect(saved.summary).toBeNull();
+  });
+
+  it('never stores the numbers of the version before an equip in a snapshot', async () => {
+    const { doc } = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'Snap' });
+    let finish!: (s: PobCalculationSummary) => void;
+    vi.mocked(fakeEngine.calculateBuild).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await invokeIpc('pob:equipItem', {
+      buildId: doc.id, slot: 'Weapon 1', rawOrPobItemText: POE2_SAMPLE_ITEMS[0].clipboardText,
+    });
+    const { pob } = t.ctx.services;
+    expect(pob.saveSnapshot(doc.id).summary).toBeNull();
+    finish({ ...SAMPLE_SUMMARY, combinedDps: 99_999 });
+    await vi.waitFor(() => expect(pob.listSnapshots(doc.id)[0].summary?.combinedDps).toBe(99_999));
+  });
+
   it('validates tree and delta payloads and coalesces hover node deltas', async () => {
     const created = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'Validate' });
     await expect(
@@ -645,6 +683,143 @@ describe('pob:* IPC handlers + PobService', () => {
     const deleted = await invokeIpc<{ deletedPlannerFiles?: string[] }>('pob:deleteBuild', build.doc.id);
     expect(deleted.deletedPlannerFiles).toEqual([]);
     expect(fs.readFileSync(gameFile, 'utf8')).toBe('{"mine":true}');
+  });
+
+  it('writes an imported build next to the original .build file instead of over it', async () => {
+    const fs = await import('node:fs');
+    const dir = `${t.tmpDir}/OwnPlanner`;
+    const original = JSON.stringify({ name: 'My Guide', author: 'Friend', passives: ['unknown_node'] });
+    fs.mkdirSync(dir);
+    fs.writeFileSync(`${dir}/My Guide.build`, original);
+    await t.ctx.registry.updatePluginConfig('pob', { buildPlannerDirOverride: dir, autoSyncBuildPlanner: true });
+
+    dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [`${dir}/My Guide.build`] });
+    const { doc } = await invokeIpc<PobBuildMutationResult>('pob:importInGameBuildFile');
+    const both = ['My Guide (PoEToolkit).build', 'My Guide.build'];
+    await vi.waitFor(() => expect(fs.readdirSync(dir).sort()).toEqual(both), 3000);
+
+    // Later syncs keep that name, also after the original is gone.
+    const sync = () => invokeIpc<{ files: Array<{ filename: string }> }>('pob:syncToBuildPlanner', { buildId: doc.id });
+    expect((await sync()).files[0].filename).toBe(both[0]);
+    expect(fs.readFileSync(`${dir}/My Guide.build`, 'utf8')).toBe(original);
+    fs.renameSync(`${dir}/My Guide.build`, `${dir}/moved.build`);
+    expect((await sync()).files[0].filename).toBe(both[0]);
+
+    const deleted = await invokeIpc<{ deletedPlannerFiles?: string[] }>('pob:deleteBuild', doc.id);
+    expect(deleted.deletedPlannerFiles).toEqual([both[0]]);
+    expect(fs.readdirSync(dir)).toEqual(['moved.build']);
+  });
+
+  it('keeps existing files for every kind of sync, whatever their case or length', async () => {
+    const fs = await import('node:fs');
+    const { resolvedDir: dir } = await invokeIpc<{ resolvedDir: string }>('pob:getBuildPlannerDir');
+    fs.mkdirSync(dir, { recursive: true });
+    const name = 'N'.repeat(120);
+    const { doc } = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name });
+    const snap = await invokeIpc<{ id: string }>('pob:saveSnapshot', doc.id, 'Act 2');
+    fs.writeFileSync(`${dir}/${name}.build`, 'mine');
+
+    for (const params of [{ allSpecs: true }, { specIndex: 0 }, { snapshotId: snap.id }]) {
+      const res = await invokeIpc<{ files: Array<{ filename: string }> }>('pob:syncToBuildPlanner', {
+        buildId: doc.id,
+        ...params,
+      });
+      expect(res.files.map((f) => f.filename)).toEqual([`${'N'.repeat(107)} (PoEToolkit).build`]);
+    }
+    expect(fs.readFileSync(`${dir}/${name}.build`, 'utf8')).toBe('mine');
+    expect(fs.readdirSync(dir)).toHaveLength(2);
+
+    // PoEToolkit's own file is still replaced when only the case of the build name changed.
+    const other = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'Case' });
+    await invokeIpc('pob:syncToBuildPlanner', { buildId: other.doc.id });
+    await invokeIpc('pob:saveBuild', { ...other.doc, name: 'CASE' }, { recalculate: false });
+    const renamed = await invokeIpc<{ files: Array<{ filename: string }> }>('pob:syncToBuildPlanner', {
+      buildId: other.doc.id,
+    });
+    expect(renamed.files[0].filename).toBe('CASE.build');
+  });
+
+  it('deletes synced files only from the folder they were written to', async () => {
+    const fs = await import('node:fs');
+    const useDir = (dir: string) => t.ctx.registry.updatePluginConfig('pob', { buildPlannerDirOverride: dir });
+    const [d1, d2] = [`${t.tmpDir}/D1`, `${t.tmpDir}/D2`];
+    fs.mkdirSync(d2);
+    fs.writeFileSync(`${d2}/B.build`, 'mine');
+    fs.writeFileSync(`${d2}/Old.build`, 'mine');
+
+    await useDir(d1);
+    const build = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'B' });
+    await invokeIpc('pob:syncToBuildPlanner', { buildId: build.doc.id });
+    await useDir(d2);
+    const deleted = await invokeIpc<{ deletedPlannerFiles?: string[] }>('pob:deleteBuild', build.doc.id);
+    expect(deleted.deletedPlannerFiles).toEqual(['B.build']);
+    expect(fs.readdirSync(d1)).toEqual([]);
+
+    // Older records have no folder, so the file here may not be the one that was written.
+    const old = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'Old' });
+    t.ctx.localDb.setJson(`plugin:pob:syncedFiles:${old.doc.id}`, ['Old.build']);
+    await invokeIpc('pob:syncToBuildPlanner', { buildId: old.doc.id });
+    await invokeIpc('pob:deleteBuild', old.doc.id);
+    expect(fs.readdirSync(d2).sort()).toEqual(['B.build', 'Old.build']);
+    expect(fs.readFileSync(`${d2}/Old.build`, 'utf8')).toBe('mine');
+  });
+
+  it('writes one file per stage when two first syncs overlap', async () => {
+    const fs = await import('node:fs');
+    const { doc } = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'B' });
+    // The slowest moment: the first sync has written its file but not recorded it yet.
+    const rename = fs.promises.rename;
+    const spy = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      await rename(from, to);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+    const sync = () =>
+      invokeIpc<{ files: { filename: string }[] }>('pob:syncToBuildPlanner', { buildId: doc.id, allSpecs: true });
+    const first = sync();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    const results = await Promise.all([first, new Promise((resolve) => setTimeout(resolve, 20)).then(sync)]);
+    spy.mockRestore();
+    expect(results.map((r) => r.files.map((f) => f.filename))).toEqual([['B.build'], ['B.build']]);
+  });
+
+  it('tracks the files a sync wrote before it failed', async () => {
+    const fs = await import('node:fs');
+    const { doc } = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'B' });
+    const treeSpecs = ['One', 'Two'].map((title) => ({ ...doc.treeSpecs[0], title }));
+    await invokeIpc('pob:saveBuild', { ...doc, treeSpecs }, { recalculate: false });
+
+    const rename = fs.promises.rename;
+    const spy = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).includes('Two')) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+      return rename(from, to);
+    });
+    await expect(invokeIpc('pob:syncToBuildPlanner', { buildId: doc.id, allSpecs: true })).rejects.toThrow('disk full');
+    spy.mockRestore();
+    const deleted = await invokeIpc<{ deletedPlannerFiles?: string[] }>('pob:deleteBuild', doc.id);
+    expect(deleted.deletedPlannerFiles).toEqual(['B - One.build']);
+  });
+
+  it('does not open an app bundle as the BuildPlanner folder on macOS', async () => {
+    const fs = await import('node:fs');
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    shell.openPath.mockResolvedValue('');
+    const open = async (dir: string) => {
+      await t.ctx.registry.updatePluginConfig('pob', { buildPlannerDirOverride: dir });
+      return invokeIpc<{ ok: boolean }>('pob:openBuildPlannerDir');
+    };
+    try {
+      fs.mkdirSync(`${t.tmpDir}/Some.APP`);
+      fs.symlinkSync(`${t.tmpDir}/Some.APP`, `${t.tmpDir}/link`, 'junction');
+      fs.mkdirSync(`${t.tmpDir}/Tool.workflow/Contents`, { recursive: true });
+      fs.writeFileSync(`${t.tmpDir}/Tool.workflow/Contents/Info.plist`, '');
+      for (const bundle of ['Some.APP', 'link', 'Tool.workflow']) {
+        expect(await open(`${t.tmpDir}/${bundle}`)).toMatchObject({ ok: false, error: expect.any(String) });
+      }
+      expect(shell.openPath).not.toHaveBeenCalled();
+      expect(await open(`${t.tmpDir}/Planner`)).toEqual({ ok: true });
+    } finally {
+      platform.mockRestore();
+    }
   });
 
   it('forwards activate, classId, and startNodeId when creating a build', async () => {
