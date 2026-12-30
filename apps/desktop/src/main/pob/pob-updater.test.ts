@@ -6,7 +6,7 @@ import zlib from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FetchLike, FetchResponseLike } from '@poetoolkit/core';
 import { LocalSqliteStore } from '@poetoolkit/native-os';
-import type { IPobLuaEngine, PobSmokeProbeResult } from './pob-engine.js';
+import { PobEngineError, type IPobLuaEngine, type PobSmokeProbeResult } from './pob-engine.js';
 import { fetchPobbInShareCode, uploadToPobbIn } from './pob-pobbin.js';
 import { isAllowedUpstreamGithubUrl, PobRuntimeUpdater, renameWithRetry } from './pob-updater.js';
 import { extractPobRuntimeZip, isAllowedPobRuntimePath } from './zip-extract.js';
@@ -522,6 +522,53 @@ describe('PobRuntimeUpdater', () => {
     expect(a.activeVersion).toBe('0.26.0');
     expect(fetcher.mock.calls.filter(([u]) => u.includes('zipball'))).toHaveLength(1);
     expect(engine.ensureStarted).not.toHaveBeenCalled();
+  });
+
+  it('does not reject a release whose first boot was interrupted', async () => {
+    const tmp = makeTempDir('pob-boot-interrupted-');
+    const db = makeDb();
+    const remoteZip = makeMinimalPobArchive('repo-root/', '1_0', { manifestVersion: '0.26.0' });
+    const fetcher = vi.fn<FetchLike>(async (url) =>
+      url.includes('/releases/latest') ? jsonResponse(RELEASE_JSON('v0.26.0')) : binaryResponse(remoteZip),
+    );
+    const engine = createFakeEngine();
+    const updater = new PobRuntimeUpdater(tmp, db, fetcher, engine, () => '', vi.fn(), writeBundle(tmp));
+    await updater.ensureActiveRuntimeInstalled();
+
+    for (const code of ['DISPOSED', 'NOT_RUNNING', 'TIMEOUT'] as const) {
+      vi.mocked(engine.ensureStarted).mockRejectedValueOnce(new PobEngineError(code, 'interrupted'));
+      const res = await updater.installLatestUpdate({ automatic: true });
+      expect(res).toMatchObject({ updateStatus: 'error', activeVersion: '0.25.0' });
+      expect(updater.getRejectedRelease('0.26.0')).toBeNull();
+    }
+    expect((await updater.installLatestUpdate({ automatic: true })).activeVersion).toBe('0.26.0');
+  });
+
+  it('waitForActivation holds callers until a new runtime is active', async () => {
+    const tmp = makeTempDir('pob-activation-');
+    const db = makeDb();
+    const remoteZip = makeMinimalPobArchive('repo-root/', '1_0', { manifestVersion: '0.26.0' });
+    const fetcher = vi.fn<FetchLike>(async (url) =>
+      url.includes('/releases/latest') ? jsonResponse(RELEASE_JSON('v0.26.0')) : binaryResponse(remoteZip),
+    );
+    const engine = createFakeEngine();
+    const updater = new PobRuntimeUpdater(tmp, db, fetcher, engine, () => '', vi.fn(), writeBundle(tmp));
+    await updater.ensureActiveRuntimeInstalled();
+    await updater.waitForActivation(); // Nothing to wait for
+
+    let versionAfterWait: string | undefined;
+    let waiter: Promise<void> | undefined;
+    vi.mocked(engine.ensureStarted).mockImplementationOnce(async (_dir, version) => {
+      waiter = updater.waitForActivation().then(() => {
+        versionAfterWait = db.getActivePobRuntimeVersion()?.version;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(versionAfterWait).toBeUndefined();
+      return { version, treeVersion: '1_0' };
+    });
+    await updater.installLatestUpdate();
+    await waiter;
+    expect(versionAfterWait).toBe('0.26.0');
   });
 
   it('keeps the previous runtime active when a rollback target fails to start', async () => {
