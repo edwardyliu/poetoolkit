@@ -214,7 +214,7 @@ export class PluginRegistry {
    *   If the hook throws, the call still resolves; the returned snapshot has
    *   `status: 'error'` and `lastErrorCode: 'HOOK_FAILED'`.
    * - **Disabling** first cascade-disables every enabled plugin that depends on this one,
-   *   then runs this plugin's `onDisable`.
+   *   directly or through other plugins (deepest first), then runs this plugin's `onDisable`.
    *
    * @param id - ID of the plugin to toggle.
    * @param enabled - Target state.
@@ -235,13 +235,7 @@ export class PluginRegistry {
       }
       await this.enableRecord(rec);
     } else {
-      // Cascade disable any currently active dependents first
-      for (const depId of this.getDependentIds(id)) {
-        const depRec = this.records.get(depId);
-        if (depRec?.enabled) {
-          await this.disableRecord(depRec);
-        }
-      }
+      await this.disableDependents(id);
       await this.disableRecord(rec);
     }
 
@@ -460,13 +454,26 @@ export class PluginRegistry {
       await rec.definition.onEnable?.(this.createContext(rec));
       rec.enabled = true;
       rec.status = 'enabled';
-      clearError(rec);
+      // Keep the notice that saved settings were reset until the next config change
+      if (rec.lastErrorCode !== 'INVALID_SAVED_CONFIG') clearError(rec);
       this.logger?.info('PLUGIN', 'plugin:enabled', { pluginId: id });
     } catch (err) {
       rec.enabled = false;
       rec.status = 'error';
       recordError(rec, 'HOOK_FAILED', errorMessage(err));
       this.logger?.error('PLUGIN', 'plugin:enable-error', { pluginId: id, error: rec.lastError });
+    }
+  }
+
+  private async disableDependents(id: string, visited = new Set([id])): Promise<void> {
+    for (const depId of this.getDependentIds(id)) {
+      if (visited.has(depId)) continue;
+      visited.add(depId);
+      await this.disableDependents(depId, visited);
+      const depRec = this.records.get(depId);
+      if (depRec?.enabled) {
+        await this.disableRecord(depRec);
+      }
     }
   }
 

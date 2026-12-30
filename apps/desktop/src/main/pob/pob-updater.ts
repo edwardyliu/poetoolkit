@@ -30,7 +30,7 @@ import {
   type PobRuntimeVersionRecord,
 } from '@poetoolkit/core';
 import type { LocalSqliteStore } from '@poetoolkit/native-os';
-import type { IPobLuaEngine } from './pob-engine.js';
+import { isPobEngineError, type IPobLuaEngine } from './pob-engine.js';
 import { extractPobRuntimeZipFile, sha256File } from './zip-extract.js';
 
 const ALLOWED_GITHUB_HOSTS = new Set([
@@ -183,6 +183,8 @@ export class PobRuntimeUpdater {
   private opTail: Promise<unknown> = Promise.resolve();
   private readonly inFlight = new Map<string, Promise<unknown>>();
   private fallbackFailedAtMs = 0;
+  /** Swap, boot, and activation of a freshly installed runtime, while they run. */
+  private activation: Promise<unknown> | null = null;
 
   constructor(
     private readonly userDataDir: string,
@@ -313,6 +315,14 @@ export class PobRuntimeUpdater {
     return this.runExclusive(`rollback:${version}`, () => this.doRollback(version, options));
   }
 
+  /**
+   * Waits while a freshly installed runtime is swapped in, booted, and activated (not for its
+   * download or smoke test), so callers do not start the outgoing runtime over it. Never rejects.
+   */
+  async waitForActivation(): Promise<void> {
+    await this.activation?.catch(() => undefined);
+  }
+
   // ======================== OPERATIONS ========================
 
   private runExclusive<T>(key: string, op: () => Promise<T>): Promise<T> {
@@ -325,6 +335,16 @@ export class PobRuntimeUpdater {
     this.inFlight.set(key, tracked);
     this.opTail = tracked.catch(() => undefined);
     return tracked;
+  }
+
+  private async trackActivation<T>(op: () => Promise<T>): Promise<T> {
+    const run = op();
+    this.activation = run;
+    try {
+      return await run;
+    } finally {
+      this.activation = null;
+    }
   }
 
   private hasLaunchScript(rec: PobRuntimeVersionRecord): boolean {
@@ -719,35 +739,40 @@ export class PobRuntimeUpdater {
         throw new ReleaseRejectedError(reason);
       }
 
-      await this.swapIntoPlace(stagingDir, finalDir);
+      const record = await this.trackActivation(async () => {
+        await this.swapIntoPlace(stagingDir, finalDir);
 
-      const previous = this.localDb.getActivePobRuntimeVersion();
-      if (options.canStartWorker?.() ?? true) {
-        try {
-          await this.engine.ensureStarted(finalDir, release.version);
-        } catch (err) {
-          if (previous) this.localDb.setActivePobRuntimeVersion(previous.version);
-          throw new ReleaseRejectedError(
-            `v${release.version} passed verification but failed to start: ${err instanceof Error ? err.message : String(err)}`,
-          );
+        const previous = this.localDb.getActivePobRuntimeVersion();
+        if (options.canStartWorker?.() ?? true) {
+          try {
+            await this.engine.ensureStarted(finalDir, release.version);
+          } catch (err) {
+            if (previous) this.localDb.setActivePobRuntimeVersion(previous.version);
+            const message = `v${release.version} passed verification but failed to start: ${err instanceof Error ? err.message : String(err)}`;
+            // An interrupted or slow boot says nothing about the release, so it may be retried.
+            const interrupted =
+              isPobEngineError(err, 'DISPOSED') || isPobEngineError(err, 'NOT_RUNNING') || isPobEngineError(err, 'TIMEOUT');
+            throw interrupted ? new Error(message) : new ReleaseRejectedError(message);
+          }
         }
-      }
 
-      const record: PobRuntimeVersionRecord = {
-        version: release.version,
-        tagName: release.tagName,
-        archiveSha256,
-        manifestSha256: extracted.manifestSha256,
-        treeVersion: smoke.treeVersion ?? extracted.latestTreeVersion,
-        installPath: finalDir,
-        smokePassed: true,
-        isActive: true,
-        isBundled: false,
-        installedAtMs: Date.now(),
-        commitSha: extracted.commitSha,
-        manifestVerifiedFiles: extracted.manifestCheck?.verifiedFiles,
-      };
-      this.localDb.upsertPobRuntimeVersion(record);
+        const installed: PobRuntimeVersionRecord = {
+          version: release.version,
+          tagName: release.tagName,
+          archiveSha256,
+          manifestSha256: extracted.manifestSha256,
+          treeVersion: smoke.treeVersion ?? extracted.latestTreeVersion,
+          installPath: finalDir,
+          smokePassed: true,
+          isActive: true,
+          isBundled: false,
+          installedAtMs: Date.now(),
+          commitSha: extracted.commitSha,
+          manifestVerifiedFiles: extracted.manifestCheck?.verifiedFiles,
+        };
+        this.localDb.upsertPobRuntimeVersion(installed);
+        return installed;
+      });
       if (smoke.artReport) this.recordArtReport(smoke.artReport);
       // Prune only after the live worker has moved to the new runtime.
       await this.pruneOldRuntimes(record.version);

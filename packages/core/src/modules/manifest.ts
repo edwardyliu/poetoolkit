@@ -1,6 +1,6 @@
 /**
  * Host-level settings: the Zod schema of {@link AppSettings} (persisted in SQLite and mirrored
- * to `settings.json`), its sub-schemas, and the IDs of navigation modules and hotkeys.
+ * to `poetoolkit-settings.json`), its sub-schemas, and the IDs of navigation modules and hotkeys.
  *
  * Plugin-specific settings do **not** belong here; each plugin owns an isolated
  * `configSchema` stored under `AppSettings.plugins[pluginId].config`.
@@ -242,7 +242,7 @@ export const PluginPersistedEntrySchema = z.object({
  * Root schema of all host settings.
  *
  * Parsed on every load and every `updateSettings` call, so every field has a default and
- * older `settings.json` files upgrade transparently.
+ * older `poetoolkit-settings.json` files upgrade transparently.
  */
 export const AppSettingsSchema = z.object({
   /** Trade league used for prices, Trade2 searches, and stash sync. */

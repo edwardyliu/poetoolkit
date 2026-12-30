@@ -1,5 +1,5 @@
 import { desktopOnly } from '../desktopOnly.js';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
@@ -20,10 +20,11 @@ import {
   POE2_SAMPLE_ITEMS,
   type PriceCheckPluginConfig,
   type SelectedModFilter,
+  type ParsedItem,
   type SellPriceEstimate,
   type TradeListingItem,
 } from '@poetoolkit/core';
-import type { TradeSearchWithEstimateResult } from '../../../main/ipc-contract.js';
+import type { TradeSearchRequest, TradeSearchWithEstimateResult } from '../../../main/ipc-contract.js';
 import { useToolkitStore } from '../store/useToolkitStore.js';
 import { cn, formatRelativeTime, getRarityStyles } from '../lib/utils.js';
 import { PluginItemInsights } from './PluginItemInsights.js';
@@ -31,6 +32,23 @@ import { PluginItemInsights } from './PluginItemInsights.js';
 interface PriceCheckPanelProps {
   /** Compact floating popover mode used directly over Path of Exile 2 */
   compactOverlay?: boolean;
+}
+
+/** Names the ticked mods the search left out because the trade site has no matching stat. */
+function UnappliedModsNotice({
+  item,
+  result,
+}: {
+  item: ParsedItem;
+  result: TradeSearchWithEstimateResult | null;
+}) {
+  const mods = item.mods.filter((m) => result?.unappliedModIds?.includes(m.id));
+  if (mods.length === 0) return null;
+  return (
+    <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200">
+      Not used in this search (no matching trade stat): {mods.map((m) => m.displayText).join(', ')}
+    </div>
+  );
 }
 
 function ExpandableListingRow({
@@ -52,16 +70,17 @@ function ExpandableListingRow({
     listing.otherMods.length > 0 ||
     listing.properties.length > 0;
 
+  const Summary = hasDetails ? 'button' : 'div';
+
   return (
     <div className="rounded-lg border border-zinc-800/80 bg-obsidian-950/70 transition hover:border-zinc-700">
-      <div
-        onClick={() => hasDetails && setExpanded((v) => !v)}
-        className={cn(
-          'flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs',
-          hasDetails && 'cursor-pointer',
-        )}
-      >
-        <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
+        <Summary
+          {...(hasDetails
+            ? { type: 'button', 'aria-expanded': expanded, onClick: () => setExpanded((v) => !v) }
+            : {})}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+        >
           {hasDetails ? (
             expanded ? (
               <ChevronDown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
@@ -110,14 +129,11 @@ function ExpandableListingRow({
               {!compact && listing.itemName !== listing.baseType ? ` · ${listing.itemName}` : ''}
             </div>
           </div>
-        </div>
+        </Summary>
 
         {listing.whisper && (
           <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onCopyWhisper(listing.whisper!);
-            }}
+            onClick={() => onCopyWhisper(listing.whisper!)}
             className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-obsidian-900 px-2 py-0.5 text-[10px] text-zinc-200 hover:border-amber-500/50 hover:text-amber-200"
           >
             <Copy className="h-2.5 w-2.5" />
@@ -321,6 +337,9 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
   const [searching, setSearching] = useState(false);
   const [tradeResult, setTradeResult] = useState<TradeSearchWithEstimateResult | null>(null);
 
+  // Bumped by every search and item change, so a late result never lands on another item.
+  const searchIdRef = useRef(0);
+
   const item = parsedItemResult?.item ?? null;
   const links = parsedItemResult?.links;
   const matchedStatIds = parsedItemResult?.matchedStatIds;
@@ -331,7 +350,24 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
     setIncludeItemLevel(pluginCfg.includeItemLevelByDefault);
   }, [pluginCfg.defaultOnlineOnly, pluginCfg.includeItemLevelByDefault]);
 
+  const runSearch = async (request: TradeSearchRequest): Promise<TradeSearchWithEstimateResult | null> => {
+    const id = ++searchIdRef.current;
+    setSearching(true);
+    try {
+      const res = await window.poetoolkit.searchTrade2(request);
+      if (id !== searchIdRef.current) return null;
+      setTradeResult(res);
+      return res;
+    } catch {
+      if (id === searchIdRef.current) showToast('Trade2 search failed. Try again.', 'warn');
+      return null;
+    } finally {
+      if (id === searchIdRef.current) setSearching(false);
+    }
+  };
+
   useEffect(() => {
+    setSearching(false);
     if (!item) {
       setModFilters({});
       setTradeResult(null);
@@ -359,30 +395,21 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
     setTradeResult(null);
 
     if (compactOverlay && pluginCfg.autoSearchOnCapture) {
-      let cancelled = false;
-      setSearching(true);
-      void window.poetoolkit
-        .searchTrade2({
-          item,
-          modFilters: Object.values(next),
-          includeBaseType: nextIncludeBase,
-          includeItemLevel: pluginCfg.includeItemLevelByDefault,
-          minItemLevel: item.itemLevel,
-          includeRarity:
-            item.rarity === 'Unique' || item.rarity === 'Rare' || item.rarity === 'Magic',
-          corrupted: item.corrupted ? 'yes' : 'any',
-          onlineOnly: pluginCfg.defaultOnlineOnly,
-        })
-        .then((res) => {
-          if (!cancelled) setTradeResult(res);
-        })
-        .finally(() => {
-          if (!cancelled) setSearching(false);
-        });
-      return () => {
-        cancelled = true;
-      };
+      void runSearch({
+        item,
+        modFilters: Object.values(next),
+        includeBaseType: nextIncludeBase,
+        includeItemLevel: pluginCfg.includeItemLevelByDefault,
+        minItemLevel: item.itemLevel,
+        includeRarity:
+          item.rarity === 'Unique' || item.rarity === 'Rare' || item.rarity === 'Magic',
+        corrupted: item.corrupted ? 'yes' : 'any',
+        onlineOnly: pluginCfg.defaultOnlineOnly,
+      });
     }
+    return () => {
+      searchIdRef.current++;
+    };
   }, [
     item,
     matchedStatIds,
@@ -435,24 +462,18 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
 
   const handleLiveSearch = async () => {
     if (!item) return;
-    setSearching(true);
-    try {
-      const res = await window.poetoolkit.searchTrade2({
-        item,
-        modFilters: Object.values(modFilters),
-        includeBaseType,
-        includeItemLevel,
-        minItemLevel: item.itemLevel,
-        includeRarity:
-          item.rarity === 'Unique' || item.rarity === 'Rare' || item.rarity === 'Magic',
-        corrupted: item.corrupted ? 'yes' : 'any',
-        onlineOnly,
-      });
-      setTradeResult(res);
-      if (res.error) showToast(res.error, 'warn');
-    } finally {
-      setSearching(false);
-    }
+    const res = await runSearch({
+      item,
+      modFilters: Object.values(modFilters),
+      includeBaseType,
+      includeItemLevel,
+      minItemLevel: item.itemLevel,
+      includeRarity:
+        item.rarity === 'Unique' || item.rarity === 'Rare' || item.rarity === 'Magic',
+      corrupted: item.corrupted ? 'yes' : 'any',
+      onlineOnly,
+    });
+    if (res?.error) showToast(res.error, 'warn');
   };
 
   const handleOpenExternal = async (url: string) => {
@@ -657,6 +678,7 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
 
               {/* Live Results (click any row to inspect full Prefixes & Suffixes!) */}
               <div className="space-y-1.5 border-t border-zinc-800/80 pt-2">
+                <UnappliedModsNotice item={item} result={tradeResult} />
                 {tradeResult?.requiresBrowserAuth ? (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200">
                     <span>Sign in once for live Trade2 API</span>
@@ -966,6 +988,7 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
               </div>
 
               <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
+                <UnappliedModsNotice item={item} result={tradeResult} />
                 {tradeResult?.requiresBrowserAuth && (
                   <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200">
                     <div className="flex items-center gap-1.5 font-semibold">

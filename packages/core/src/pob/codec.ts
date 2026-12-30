@@ -10,6 +10,7 @@
 import {
   PobBuildDocumentSchema,
   type PobAttributeChoice,
+  type PobBuildConfig,
   type PobBuildDocument,
   type PobBuildItem,
   type PobCalculationSummary,
@@ -444,11 +445,53 @@ function parseAttributeChoices(raw?: string): Record<string, PobAttributeChoice>
   return out;
 }
 
-function formatAttributeChoices(choices: Record<string, PobAttributeChoice>): string {
-  return Object.entries(choices)
-    .filter(([, v]) => v === 'str' || v === 'dex' || v === 'int')
-    .map(([k, v]) => `${k}:${v}`)
-    .join(',');
+/** Upstream's `<Overrides>` element: the only place its engine reads attribute choices from. */
+function formatOverrides(spec: PobTreeSpec): string[] {
+  const nodesOf = (attr: PobAttributeChoice) =>
+    Object.keys(spec.attributeChoices)
+      .filter((id) => /^\d+$/.test(id) && spec.attributeChoices[id] === attr)
+      .join(',');
+  const [str, dex, int] = [nodesOf('str'), nodesOf('dex'), nodesOf('int')];
+  const kept = spec.overridesXml ?? [];
+  if (!str && !dex && !int && kept.length === 0) return [];
+
+  // Upstream nests other attribute types inside AttributeOverride and fails on a missing list.
+  const isOther = (raw: string) => /^<other\b/.test(raw);
+  return [
+    '<Overrides>',
+    ...kept.filter((raw) => !isOther(raw)),
+    `<AttributeOverride strNodes="${str}" dexNodes="${dex}" intNodes="${int}">${kept.filter(isOther).join('')}</AttributeOverride>`,
+    '</Overrides>',
+  ];
+}
+
+/** Reads `enemyIsBoss` the way upstream does; without a value upstream assumes a Pinnacle boss. */
+function parseEnemyIsBoss(raw: string): PobBuildConfig['enemyIsBoss'] {
+  switch (raw.trim().toLowerCase()) {
+    case 'none':
+      return 'None';
+    case 'boss':
+    case 'uber atziri':
+      return 'Boss';
+    case 'uber':
+      return 'Uber';
+    default:
+      return 'Pinnacle';
+  }
+}
+
+/**
+ * Corrects the enemy preset of a build saved before {@link serializePobXml} always wrote it. Such a
+ * build says `None` while its XML names no preset, so it was calculated against upstream's default
+ * Pinnacle boss. Showing that keeps its results the same when it is next saved.
+ *
+ * @param doc - Build document as stored.
+ * @param xmlText - XML stored with it.
+ * @returns `doc`, or a copy with the preset it was calculated with.
+ */
+export function restoreLegacyPobEnemy(doc: PobBuildDocument, xmlText: string): PobBuildDocument {
+  if (doc.config.enemyIsBoss !== 'None' || xmlText.includes('name="enemyIsBoss"')) return doc;
+  return { ...doc, config: { ...doc.config, enemyIsBoss: 'Pinnacle' } };
 }
 
 /**
@@ -491,8 +534,9 @@ export function parsePobXml(
   const itemSets: PobItemSet[] = [];
   const skillSets: PobSkillSet[] = [];
   let skillGroups: PobSkillGroup[] = [];
-  let enemyIsBoss: 'None' | 'Boss' | 'Pinnacle' = 'None';
+  let enemyIsBoss = parseEnemyIsBoss('');
   let enemyLevel: number | undefined;
+  let configSet: Pick<PobBuildConfig, 'activeSetId' | 'activeSetTitle' | 'activeSetXml' | 'otherSetsXml'> = {};
   const configEntries: Record<string, boolean | number | string> = {};
 
   const parseSkillContainer = (elements: XmlElementNode[]): PobSkillGroup[] => {
@@ -520,7 +564,7 @@ export function parsePobXml(
         slot: skillEl.attrs.slot || '',
         source: skillEl.attrs.source || undefined,
         enabled: parseBoolAttr(skillEl.attrs.enabled, true),
-        includeInFullDps: parseBoolAttr(skillEl.attrs.includeInFullDPS ?? skillEl.attrs.includeInFullDps, true),
+        includeInFullDps: parseBoolAttr(skillEl.attrs.includeInFullDPS ?? skillEl.attrs.includeInFullDps, false),
         mainActiveSkill: Math.max(1, Number(skillEl.attrs.mainActiveSkill) || 1),
         gems,
       });
@@ -559,7 +603,9 @@ export function parsePobXml(
         let weaponSet1Nodes = parseIntList(specNode.attrs.weaponSet1Nodes);
         let weaponSet2Nodes = parseIntList(specNode.attrs.weaponSet2Nodes);
         const plannedNodes = parseIntList(specNode.attrs.poetoolkitPlannedNodes);
+        // Written by earlier PoEToolkit versions instead of <Overrides>.
         const attributeChoices = parseAttributeChoices(specNode.attrs.poetoolkitAttributeChoices);
+        const overridesXml: string[] = [];
 
         for (const sub of specNode.children) {
           if (sub.tag === 'URL') {
@@ -585,6 +631,17 @@ export function parsePobXml(
             const setNodes = parseIntList(sub.attrs.nodes);
             if (setNum === 1 && setNodes.length > 0) weaponSet1Nodes = setNodes;
             if (setNum === 2 && setNodes.length > 0) weaponSet2Nodes = setNodes;
+          } else if (sub.tag === 'Overrides') {
+            for (const override of sub.children) {
+              if (override.tag === 'VariantOverride') overridesXml.push(override.rawXml);
+              if (override.tag !== 'AttributeOverride') continue;
+              for (const attr of ['str', 'dex', 'int'] as const) {
+                for (const id of parseIntList(override.attrs[`${attr}Nodes`])) attributeChoices[id] = attr;
+              }
+              for (const other of override.children) {
+                if (other.tag === 'other') overridesXml.push(other.rawXml);
+              }
+            }
           }
         }
 
@@ -609,6 +666,7 @@ export function parsePobXml(
           weaponSet2Nodes,
           sockets,
           attributeChoices,
+          overridesXml: overridesXml.length > 0 ? overridesXml : undefined,
           url,
         });
       }
@@ -703,10 +761,16 @@ export function parsePobXml(
     } else if (child.tag === 'Config') {
       const activeConfigSetId = Number(child.attrs.activeConfigSet) || 1;
       const configSetEls = child.children.filter((c) => c.tag === 'ConfigSet');
-      const inputContainer =
-        configSetEls.length > 0
-          ? (configSetEls.find((s) => Number(s.attrs.id) === activeConfigSetId) ?? configSetEls[0]).children
-          : child.children;
+      const activeSetEl =
+        configSetEls.find((s) => Number(s.attrs.id) === activeConfigSetId) ?? configSetEls[0];
+      const inputContainer = (activeSetEl ?? child).children;
+      const activeSetId = Number(activeSetEl?.attrs.id);
+      configSet = {
+        activeSetId: Number.isInteger(activeSetId) && activeSetId >= 1 ? activeSetId : undefined,
+        activeSetTitle: activeSetEl?.attrs.title?.slice(0, 128) || undefined,
+        activeSetXml: inputContainer.filter((c) => c.tag !== 'Input').map((c) => c.rawXml),
+        otherSetsXml: configSetEls.filter((s) => s !== activeSetEl).map((s) => s.rawXml),
+      };
 
       for (const inp of inputContainer) {
         if (inp.tag !== 'Input' || !inp.attrs.name) continue;
@@ -723,11 +787,7 @@ export function parsePobXml(
           }
         } else if (inp.attrs.string !== undefined) {
           configEntries[key] = inp.attrs.string;
-          if (key === 'enemyIsBoss') {
-            if (inp.attrs.string === 'Pinnacle') enemyIsBoss = 'Pinnacle';
-            else if (inp.attrs.string === 'Boss') enemyIsBoss = 'Boss';
-            else enemyIsBoss = 'None';
-          }
+          if (key === 'enemyIsBoss') enemyIsBoss = parseEnemyIsBoss(inp.attrs.string);
         }
       }
     }
@@ -779,6 +839,7 @@ export function parsePobXml(
       enemyIsBoss,
       enemyLevel,
       entries: configEntries,
+      ...configSet,
     },
     passthroughXml,
     createdAtMs: nowMs,
@@ -840,10 +901,6 @@ export function serializePobXml(doc: PobBuildDocument): string {
     if (spec.plannedNodes.length > 0) {
       attrParts.push(`poetoolkitPlannedNodes="${spec.plannedNodes.join(',')}"`);
     }
-    const attrChoicesStr = formatAttributeChoices(spec.attributeChoices);
-    if (attrChoicesStr) {
-      attrParts.push(`poetoolkitAttributeChoices="${escapeXml(attrChoicesStr)}"`);
-    }
 
     lines.push(`\t\t<Spec ${attrParts.join(' ')}>`);
     if (spec.url) {
@@ -865,6 +922,7 @@ export function serializePobXml(doc: PobBuildDocument): string {
     if (spec.weaponSet2Nodes.length > 0) {
       lines.push(`\t\t\t<WeaponSet2 nodes="${spec.weaponSet2Nodes.join(',')}"/>`);
     }
+    for (const line of formatOverrides(spec)) lines.push(`\t\t\t${line}`);
     lines.push('\t\t</Spec>');
   }
   lines.push('\t</Tree>');
@@ -937,18 +995,17 @@ export function serializePobXml(doc: PobBuildDocument): string {
 
   // <Config>
   const mergedConfig: Record<string, boolean | number | string> = { ...doc.config.entries };
-  if (doc.config.enemyIsBoss !== 'None') {
-    mergedConfig.enemyIsBoss = doc.config.enemyIsBoss;
-  } else {
-    delete mergedConfig.enemyIsBoss;
-  }
+  mergedConfig.enemyIsBoss = doc.config.enemyIsBoss;
   if (doc.config.enemyLevel !== undefined) {
     mergedConfig.enemyLevel = doc.config.enemyLevel;
   } else {
     delete mergedConfig.enemyLevel;
   }
-  lines.push('\t<Config activeConfigSet="1">');
-  lines.push('\t\t<ConfigSet id="1" title="Default">');
+  const configSetId = doc.config.activeSetId ?? 1;
+  lines.push(`\t<Config activeConfigSet="${configSetId}">`);
+  lines.push(
+    `\t\t<ConfigSet id="${configSetId}" title="${escapeXml(doc.config.activeSetTitle ?? 'Default')}">`,
+  );
   for (const [k, v] of Object.entries(mergedConfig)) {
     if (typeof v === 'boolean') {
       lines.push(`\t\t\t<Input name="${escapeXml(k)}" boolean="${v ? 'true' : 'false'}"/>`);
@@ -958,7 +1015,9 @@ export function serializePobXml(doc: PobBuildDocument): string {
       lines.push(`\t\t\t<Input name="${escapeXml(k)}" string="${escapeXml(v)}"/>`);
     }
   }
+  for (const raw of doc.config.activeSetXml ?? []) lines.push(`\t\t\t${raw}`);
   lines.push('\t\t</ConfigSet>');
+  for (const raw of doc.config.otherSetsXml ?? []) lines.push(`\t\t${raw}`);
   lines.push('\t</Config>');
 
   // <Notes>

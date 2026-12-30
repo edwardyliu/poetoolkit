@@ -18,6 +18,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  DEFAULT_APP_SETTINGS,
   getBuiltinPluginManifest,
   OVERLAY_ANCHOR_OPTIONS,
   type HotkeyConfig,
@@ -26,6 +27,7 @@ import {
 } from '@poetoolkit/core';
 import { useToolkitStore } from '../store/useToolkitStore.js';
 import { getRendererPlugin, RENDERER_PLUGINS } from '../plugins/index.js';
+import { DraftInput } from './DraftInput.js';
 import { PluginErrorBoundary } from './PluginErrorBoundary.js';
 import { cn } from '../lib/utils.js';
 import appLogoSvg from '../assets/icon.svg';
@@ -229,15 +231,17 @@ export function SettingsPanel() {
   };
 
   const handleSaveGithubRepo = async () => {
-    const trimmed = repoDraft.trim();
-    if (trimmed === settings.updates.githubRepo) return;
-    await updateSettings({
-      updates: {
-        ...settings.updates,
-        githubRepo: trimmed,
-      },
-    });
-    showToast(trimmed ? `Update repository set to ${trimmed}` : 'Cleared GitHub repository', 'info');
+    const typed = repoDraft.trim();
+    const repo = typed || DEFAULT_APP_SETTINGS.updates.githubRepo;
+    setRepoDraft(repo);
+    if (repo === settings.updates.githubRepo) return;
+    try {
+      await updateSettings({ updates: { ...settings.updates, githubRepo: repo } });
+      showToast(typed ? `Update repository set to ${repo}` : `Update repository reset to ${repo}`, 'info');
+    } catch {
+      setRepoDraft(settings.updates.githubRepo);
+      showToast('Could not save the repository. Use the form owner/repo.', 'warn');
+    }
   };
 
   const activePluginEntry = enabledPluginTabs.find(
@@ -441,7 +445,7 @@ export function SettingsPanel() {
 
                       <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-zinc-800/80 pt-2">
                         <div className="flex flex-wrap gap-1">
-                          {(snap.manifest.permissions ?? []).slice(0, 3).map((perm) => (
+                          {(snap.manifest.permissions ?? []).map((perm) => (
                             <span
                               key={perm}
                               className="rounded bg-obsidian-900 px-1.5 py-0.5 font-mono text-[9px] text-zinc-400 ring-1 ring-zinc-800"
@@ -585,10 +589,10 @@ export function SettingsPanel() {
                     PoE 2 Client.txt Log
                   </label>
                   <div className="mt-2 flex gap-1.5">
-                    <input
+                    <DraftInput
                       aria-label="Client.txt path"
                       value={settings.clientLogPath}
-                      onChange={(e) => void updateSettings({ clientLogPath: e.target.value })}
+                      onCommit={(text) => void updateSettings({ clientLogPath: text.trim() })}
                       placeholder="Auto-detected from Steam or Standalone install..."
                       className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-obsidian-950 px-2.5 py-1.5 font-mono text-[10px] text-zinc-200 focus:border-amber-500/50 focus:outline-none"
                     />

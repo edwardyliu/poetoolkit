@@ -31,6 +31,10 @@ import { createHandleIpc } from './handle-ipc.js';
 const POB_ITEM_TEXT_MAX_CHARS = 32_000;
 const TREE_VERSION_RE = /^\d+_\d+$/;
 
+function nonNegativeInt(value: unknown): number | undefined {
+  return Number.isInteger(value) && (value as number) >= 0 ? (value as number) : undefined;
+}
+
 function assertPobEnabled(ctx: MainContext): void {
   if (!ctx.registry.isEnabled(POB_PLUGIN.manifest.id)) {
     throw new Error('Path of Building plugin is disabled. Enable it in Settings → General.');
@@ -97,9 +101,12 @@ export function registerPobHandlers(ctx: MainContext): void {
       if (params.level !== undefined && (!Number.isInteger(params.level) || params.level < 1 || params.level > 100)) {
         throw new Error('Invalid build level (expected 1-100).');
       }
+      const className = typeof params.className === 'string' ? params.className.slice(0, 64) : undefined;
       return pob.createBuild({
         name: typeof params.name === 'string' ? params.name.slice(0, 120) : undefined,
-        className: typeof params.className === 'string' ? params.className.slice(0, 64) : undefined,
+        className,
+        // Without a class name the build defaults to Ranger, which a lone class ID could contradict.
+        classId: className?.trim() ? nonNegativeInt(params.classId) : undefined,
         ascendancyName:
           typeof params.ascendancyName === 'string' ? params.ascendancyName.slice(0, 64) : undefined,
         level: params.level,
@@ -107,6 +114,8 @@ export function registerPobHandlers(ctx: MainContext): void {
           typeof params.treeVersion === 'string' && TREE_VERSION_RE.test(params.treeVersion.trim())
             ? params.treeVersion.trim()
             : undefined,
+        startNodeId: nonNegativeInt(params.startNodeId),
+        activate: typeof params.activate === 'boolean' ? params.activate : undefined,
       });
     },
     (params) => ({ className: params?.className, level: params?.level }),

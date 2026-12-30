@@ -7,9 +7,12 @@
  */
 import { POETOOLKIT_USER_AGENT } from '../version.js';
 import { GggDynamicRateLimiter, type RateLimitSnapshot } from '../market/rate-limiter.js';
-import type { FetchLike } from '../market/poe-ninja.js';
+import type { FetchLike, FetchResponseLike } from '../market/poe-ninja.js';
 import { stripPoeMarkup } from '../market/trade2-client.js';
 import { testPoE2RegexMatch } from '../regex/compiler.js';
+
+/** Longest rate-limit wait during a sync; beyond it the sync stops and reports what it has. */
+const MAX_RATE_LIMIT_WAIT_MS = 65_000;
 
 /** Where a stash snapshot came from. */
 export type StashIndexSource = 'trade2-public' | 'oauth-private' | 'local-snapshot' | 'none';
@@ -51,7 +54,7 @@ export interface StashSyncSnapshot {
 export interface StashSyncRequest {
   accountName: string;
   league: string;
-  /** Cap fetched listings to remain gentle on GGG Trade2 rate limits (default 80) */
+  /** Cap fetched listings to remain gentle on GGG Trade2 rate limits (default 180, clamped to 10-250) */
   maxItems?: number;
 }
 
@@ -283,10 +286,10 @@ const NON_PUBLIC_PLACEHOLDERS = new Set(['-', '_', 'private', 'non-public', 'non
  *
  * Supports both **non-public** and **public** tabs — including repeated placeholder tokens
  * (`-`, `_`, `private`, `non-public`) so users can quickly represent non-public tabs above
- * or between public tabs without naming every private tab.
+ * or between public tabs without naming every private tab. Repeated names are kept, because PoE 2
+ * allows several tabs with the same name and each one takes up a row.
  */
 export function parseTabOrderInput(raw: string): string[] {
-  const seen = new Set<string>();
   const out: string[] = [];
   for (const part of raw.split(/[\r\n,]+/)) {
     const clean = part.trim();
@@ -296,16 +299,14 @@ export function parseTabOrderInput(raw: string): string[] {
       out.push('-');
       continue;
     }
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push(clean);
-    }
+    out.push(clean);
   }
   return out;
 }
 
 /**
- * Preserves the user's configured tab order and appends any newly discovered tabs.
+ * Preserves the user's configured tab order (including repeated names) and appends any newly
+ * discovered tabs.
  * Used only when explicitly requested (NEVER auto-assigns public tabs to row 0).
  */
 export function mergeStashTabOrder(configuredOrder: string[], discoveredTabs: string[]): string[] {
@@ -320,10 +321,8 @@ export function mergeStashTabOrder(configuredOrder: string[], discoveredTabs: st
       result.push('-');
       continue;
     }
-    if (!seen.has(key)) {
-      seen.add(key);
-      result.push(clean);
-    }
+    seen.add(key);
+    result.push(clean);
   }
 
   for (const tab of discoveredTabs) {
@@ -348,6 +347,8 @@ export function mergeStashTabOrder(configuredOrder: string[], discoveredTabs: st
  * - `publicRowIndices = [19, 20, 21]` (Rows #20, #21, #22 are Public; #1–#19 are Non-Public)
  * - `publicTabOrder = ['Trade1', 'Q1', 'Q2']`
  * -> `{ Trade1: 19, Q1: 20, Q2: 21 }`
+ *
+ * Tabs that share a name each use up a row; the name maps to the first of them.
  */
 export function buildTabRowMapFromPublicSlots(
   publicRowIndices: number[],
@@ -357,21 +358,14 @@ export function buildTabRowMapFromPublicSlots(
     new Set(publicRowIndices.filter((n) => Number.isInteger(n) && n >= 0)),
   ).sort((a, b) => a - b);
 
-  const orderedTabs: string[] = [];
+  const orderedTabs = publicTabOrder.map((raw) => raw.trim()).filter(Boolean);
   const seen = new Set<string>();
-  for (const raw of publicTabOrder) {
-    const clean = raw.trim();
-    if (!clean) continue;
-    const key = clean.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      orderedTabs.push(clean);
-    }
-  }
-
   const map: Record<string, number> = {};
   const count = Math.min(sortedRows.length, orderedTabs.length);
   for (let i = 0; i < count; i += 1) {
+    const key = orderedTabs[i].toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
     map[orderedTabs[i]] = sortedRows[i];
   }
   return map;
@@ -379,12 +373,12 @@ export function buildTabRowMapFromPublicSlots(
 
 /**
  * Merges newly discovered Public tab names into the user's ordered `publicTabOrder`
- * without disturbing the relative placement of existing tabs.
+ * without disturbing the relative placement of existing tabs, including repeated names.
  */
 export function mergePublicTabOrder(existingPublicTabs: string[], discoveredPublicTabs: string[]): string[] {
-  const result: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of [...existingPublicTabs, ...discoveredPublicTabs]) {
+  const result = existingPublicTabs.map((raw) => raw.trim()).filter(Boolean);
+  const seen = new Set(result.map((tab) => tab.toLowerCase()));
+  for (const raw of discoveredPublicTabs) {
     const clean = raw.trim();
     if (!clean) continue;
     const key = clean.toLowerCase();
@@ -602,7 +596,7 @@ export function parseImportedStashSnapshotJson(
       });
     }
   } else if (Array.isArray(parsed.tabs)) {
-    for (const tabObj of parsed.tabs as Array<Record<string, unknown>>) {
+    for (const [tabIndex, tabObj] of (parsed.tabs as Array<Record<string, unknown>>).entries()) {
       const tabName = String(tabObj.name ?? 'Stash').trim() || 'Stash';
       tabSet.add(tabName);
       const tabItems = Array.isArray(tabObj.items) ? tabObj.items : [];
@@ -611,7 +605,7 @@ export function parseImportedStashSnapshotJson(
         const searchableText = buildSearchableStashItemText(rawItem);
         if (!searchableText) continue;
         items.push({
-          id: String(rawItem?.id ?? `${tabName}_${i}`),
+          id: String(rawItem?.id ?? `${tabIndex}_${tabName}_${i}`),
           tabName,
           x: typeof rawItem?.x === 'number' ? rawItem.x : undefined,
           y: typeof rawItem?.y === 'number' ? rawItem.y : undefined,
@@ -660,6 +654,26 @@ export class Trade2PublicStashProvider implements IStashIndexProvider {
   /** Returns the live rate-limit state of this provider. */
   getRateLimitSnapshot(): RateLimitSnapshot {
     return this.rateLimiter.getSnapshot();
+  }
+
+  private request(
+    scope: 'search' | 'fetch',
+    url: string,
+    init: Parameters<FetchLike>[1] = {},
+  ): Promise<FetchResponseLike> {
+    return this.rateLimiter.request(
+      this.fetcher,
+      url,
+      {
+        ...init,
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': POETOOLKIT_USER_AGENT,
+          ...init.headers,
+        },
+      },
+      { scope, maxWaitMs: MAX_RATE_LIMIT_WAIT_MS },
+    );
   }
 
   /**
@@ -716,18 +730,10 @@ export class Trade2PublicStashProvider implements IStashIndexProvider {
         sort: { indexed: options.sortDir },
       };
 
-      return this.rateLimiter.schedule(async () => {
-        const res = await this.fetcher(searchUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            'User-Agent': POETOOLKIT_USER_AGENT,
-          },
-          body: JSON.stringify(payload),
-        });
-        this.rateLimiter.updateFromHeaders(res.headers, res.status);
-        return res;
+      return this.request('search', searchUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       });
     };
 
@@ -757,7 +763,7 @@ export class Trade2PublicStashProvider implements IStashIndexProvider {
           tabs: [],
           items: [],
           totalReportedByApi: 0,
-          error: 'GGG Trade2 rate limit reached — please wait a few seconds before syncing again.',
+          error: `GGG Trade2 rate limit reached — please wait ${this.rateLimiter.describeWait('search')} before syncing again.`,
         };
       }
 
@@ -855,18 +861,13 @@ export class Trade2PublicStashProvider implements IStashIndexProvider {
         for (let offset = 0; offset < batch.ids.length; offset += 10) {
           const chunk = batch.ids.slice(offset, offset + 10);
           const fetchUrl = `https://www.pathofexile.com/api/trade2/fetch/${chunk.join(',')}?query=${encodeURIComponent(batch.queryId)}`;
-          const fetchRes = await this.rateLimiter.schedule(async () => {
-            const res = await this.fetcher(fetchUrl, {
-              headers: {
-                Accept: 'application/json',
-                'User-Agent': POETOOLKIT_USER_AGENT,
-              },
-            });
-            this.rateLimiter.updateFromHeaders(res.headers, res.status);
-            return res;
-          });
+          const fetchRes = await this.request('fetch', fetchUrl);
 
           if (!fetchRes.ok) {
+            const reason =
+              fetchRes.status === 429
+                ? `Trade2 rate limit reached, try again in ${this.rateLimiter.describeWait('fetch')}.`
+                : `Trade2 fetch returned HTTP ${fetchRes.status}.`;
             if (items.length > 0) {
               return {
                 source: 'trade2-public',
@@ -877,7 +878,7 @@ export class Trade2PublicStashProvider implements IStashIndexProvider {
                 items,
                 totalReportedByApi,
                 truncated: true,
-                error: `Partial sync (${items.length} items) — Trade2 fetch returned HTTP ${fetchRes.status}.`,
+                error: `Partial sync (${items.length} items) — ${reason}`,
               };
             }
             return {
@@ -888,7 +889,7 @@ export class Trade2PublicStashProvider implements IStashIndexProvider {
               tabs: [],
               items: [],
               totalReportedByApi,
-              error: `Trade2 fetch returned HTTP ${fetchRes.status}.`,
+              error: reason,
             };
           }
 

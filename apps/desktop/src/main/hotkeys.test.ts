@@ -122,6 +122,11 @@ describe('handleHotkeyAction', () => {
       { action: 'priceCheck', toastMessage: 'Hover an item in Path of Exile 2 before pressing Ctrl+D.' },
     ]);
     expect(t.overlayStatus.mode).toBe('hud-passthrough');
+
+    // The hint names the current binding.
+    t.ctx.settings.update({ hotkeys: { ...t.ctx.settings.get().hotkeys, priceCheck: 'Alt+Q' } });
+    await handleHotkeyAction(t.ctx, 'priceCheck');
+    expect(triggered()[1].toastMessage).toBe('Hover an item in Path of Exile 2 before pressing Alt+Q.');
   });
 
   it('toggles the PoB translucent passive tree overlay via secondary hotkey', async () => {

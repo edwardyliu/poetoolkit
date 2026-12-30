@@ -93,19 +93,20 @@ export interface ItemRegexBuildInput {
 /** Bundled catalog of PoE 2 base items and slot filters for the builder's base picker. */
 export const POE2_BASE_ITEMS_CATALOG: PoE2BaseItemEntry[] = [
   // ---- Broad Equipment Slot Filters ----
+  // The leading space or class keeps out crossbows, quarterstaves, "Dualstring", and "Armour: 40" lines
   { name: 'Any Boots', slot: 'boots', pattern: 'boots|greaves|shoes|slippers|sandals|leggings|sabatons', isSlotFilter: true, hint: 'All boot bases' },
   { name: 'Any Sceptre', slot: 'sceptre', pattern: 'sceptre', isSlotFilter: true, hint: 'Minion & Spirit sceptres' },
-  { name: 'Any Bow', slot: 'bow', pattern: 'bow', isSlotFilter: true, hint: 'All bow bases' },
+  { name: 'Any Bow', slot: 'bow', pattern: '[^s]bow', isSlotFilter: true, hint: 'All bow bases' },
   { name: 'Any Crossbow', slot: 'bow', pattern: 'crossbow', isSlotFilter: true, hint: 'All crossbow bases' },
   { name: 'Any Quarterstaff', slot: 'weapon', pattern: 'quarterstaff', isSlotFilter: true, hint: 'Monk / quarterstaff bases' },
   { name: 'Any Wand', slot: 'caster', pattern: 'wand', isSlotFilter: true, hint: 'All caster wands' },
-  { name: 'Any Staff', slot: 'caster', pattern: 'staff', isSlotFilter: true, hint: 'Two-hand caster staves' },
+  { name: 'Any Staff', slot: 'caster', pattern: '[^r]staff', isSlotFilter: true, hint: 'Two-hand caster staves' },
   { name: 'Any Focus', slot: 'caster', pattern: 'focus', isSlotFilter: true, hint: 'Off-hand caster focuses' },
   { name: 'Any Amulet', slot: 'jewellery', pattern: 'amulet', isSlotFilter: true, hint: 'All amulet bases' },
-  { name: 'Any Ring', slot: 'jewellery', pattern: 'ring', isSlotFilter: true, hint: 'All ring bases' },
+  { name: 'Any Ring', slot: 'jewellery', pattern: ' ring', isSlotFilter: true, hint: 'All ring bases' },
   { name: 'Any Belt', slot: 'jewellery', pattern: 'belt', isSlotFilter: true, hint: 'All belt bases' },
   { name: 'Any Helmet', slot: 'armour', pattern: 'helm|hood|circlet|crown|mask|cap|tiara|visor', isSlotFilter: true, hint: 'All helmet bases' },
-  { name: 'Any Body Armour', slot: 'armour', pattern: 'armour|robe|vest|coat|plate|cuirass|garb|brigandine|mantle|tunic|jacket|raiment', isSlotFilter: true, hint: 'All chest bases' },
+  { name: 'Any Body Armour', slot: 'armour', pattern: ' armour|robe|vest|coat|plate|cuirass|garb|brigandine|mantle|tunic|jacket|raiment', isSlotFilter: true, hint: 'All chest bases' },
   { name: 'Any Gloves', slot: 'armour', pattern: 'gloves|gauntlets|mitts|wraps|bracers|cuffs', isSlotFilter: true, hint: 'All glove bases' },
   { name: 'Any Quiver', slot: 'bow', pattern: 'quiver', isSlotFilter: true, hint: 'All quiver bases' },
   { name: 'Any Shield / Buckler', slot: 'armour', pattern: 'shield|buckler|targe', isSlotFilter: true, hint: 'All shields & bucklers' },
@@ -309,7 +310,7 @@ export const POE2_ITEM_STATS_CATALOG: StatFilterOption[] = [
     pattern: 'energy shield',
     supportsMin: true,
     minPlaceholder: '100',
-    maxNumber: 299,
+    maxNumber: 1999,
     buildNumericPattern: (minRe) => `${minRe}.*energy shield|energy shield: ${minRe}`,
     defaultIntent: 'include',
   },
@@ -669,6 +670,14 @@ export function inferSlotFromBaseName(baseName: string): ItemSlotGroup {
 }
 
 /**
+ * Makes an official base name such as `waystone (tier 15)` safe inside a search expression. `.`
+ * matches the same character and, unlike a backslash escape, costs none of the 250-character limit.
+ */
+function officialNamePattern(name: string): string {
+  return name.replace(/[.*+?^${}()|[\]\\]/g, '.');
+}
+
+/**
  * Searches curated PoE 2 slots/bases plus any live official base names loaded from
  * GGG's `/api/trade2/data/items` registry.
  */
@@ -695,7 +704,7 @@ export function searchPoE2BaseItems(
     combined.push({
       name: clean,
       slot: inferSlotFromBaseName(clean),
-      pattern: key,
+      pattern: officialNamePattern(key),
     });
   }
 
@@ -788,7 +797,7 @@ export function compileItemSearchRegex(input: ItemRegexBuildInput): CompiledRege
   for (const rawBase of input.baseItems) {
     const clean = escapePlainTerm(rawBase);
     if (!clean) continue;
-    const pat = baseByName.get(clean) ?? clean;
+    const pat = baseByName.get(clean) ?? officialNamePattern(clean);
     if (!basePatterns.includes(pat)) {
       basePatterns.push(pat);
     }

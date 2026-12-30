@@ -46,6 +46,9 @@ export interface SavedRegexPreset {
 /**
  * Generates a concise numeric threshold regex for PoE 2 stash/vendor searches
  * (e.g. `buildMinNumberRegex(30, 99)` -> `([3-9]\d)` or `buildMinNumberRegex(85, 99)` -> `(8[5-9]|9\d)`).
+ *
+ * @param minValue - Smallest number to match.
+ * @param maxValue - Largest number expected; it only decides whether longer numbers get a branch.
  */
 export function buildMinNumberRegex(minValue: number, maxValue = 299): string {
   const min = Math.max(0, Math.floor(minValue));
@@ -73,6 +76,15 @@ export function buildMinNumberRegex(minValue: number, maxValue = 299): string {
     if (max >= 100) {
       branches.push('\\d{3}');
     }
+  } else if (min >= 1000) {
+    // Keep the leading digits and raise one digit at a time; trailing zeros match anything
+    const digits = String(min);
+    const lastNonZero = digits.replace(/0+$/, '').length - 1;
+    for (let i = lastNonZero; i >= 0; i -= 1) {
+      const from = Number(digits[i]) + (i === lastNonZero ? 0 : 1);
+      if (from > 9) continue;
+      branches.push(`${digits.slice(0, i)}[${from}-9]${'\\d'.repeat(digits.length - 1 - i)}`);
+    }
   } else {
     const hundreds = Math.floor(min / 100);
     const rem = min % 100;
@@ -88,6 +100,9 @@ export function buildMinNumberRegex(minValue: number, maxValue = 299): string {
       if (hundreds < 9) {
         branches.push(`[${hundreds + 1}-9]\\d\\d`);
       }
+    }
+    if (max >= 1000) {
+      branches.push('\\d{4}');
     }
   }
 

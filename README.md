@@ -28,7 +28,7 @@ Most Path of Exile overlay tools are monolithic or gate features behind paywalls
 ## Core Platform Capabilities
 
 - **Modular Plugin Engine (`PluginRegistry`)**: Every user-facing feature is an isolated plugin with lifecycle hooks (`onInit`, `onEnable`, `onDisable`, `onConfigChange`, `onDispose`), dependency resolution, Zod-validated configuration schemas, and runtime hot-toggling.
-- **Tabbed Settings & Fault Isolation**: Manage installed plugins live from **Settings → General & Plugins**. Active plugins automatically mount their own dedicated Settings tab, hotkeys, and optional HUD widgets — all wrapped in React `<PluginErrorBoundary>` so a misbehaving plugin can never crash the host overlay.
+- **Tabbed Settings & Fault Isolation**: Manage installed plugins live from **Settings → General**. Active plugins automatically mount their own dedicated Settings tab, hotkeys, and optional HUD widgets — all wrapped in React `<PluginErrorBoundary>` so a misbehaving plugin can never crash the host overlay.
 - **Zero-Clutter In-Game Overlay & Companion Modes**: Automatically attaches to Path of Exile 2 (Windowed Fullscreen) as a transparent, click-through HUD with draggable/resizable floating cards, memorized anchor presets, and instant `Esc` / backdrop dismiss back to the game — and seamlessly falls back to a standalone Companion window when PoE 2 is closed.
 - **Shared Native & Data Primitives**: Built-in `Client.txt` zone & NPC event watcher, automatic league/account detection, installed browser picker, dynamic GGG rate-limiter, WAL-mode SQLite cache (`node:sqlite`, zero native C++ addons), and SHA-256 verified GitHub Auto-Updater.
 
@@ -36,23 +36,25 @@ Most Path of Exile overlay tools are monolithic or gate features behind paywalls
 
 ## Starter Plugins (Included in v1.0.0)
 
-PoEToolkit ships with **three starter plugins** to cover essential day-one gameplay out of the box and serve as clean, real-world reference implementations for plugin authors. Every starter plugin can be toggled on or off at runtime:
+PoEToolkit ships with **five plugins** to cover essential day-one gameplay out of the box and serve as clean, real-world reference implementations for plugin authors. Each one can be toggled on or off at runtime; all are on by default except Community Addons:
 
-| Plugin ID | Starter Plugin | Default Hotkey | What It Demonstrates & Provides |
+| Plugin ID | Plugin | Default Hotkey | What It Demonstrates & Provides |
 | :--- | :--- | :---: | :--- |
 | `price-check` | **Marketplace & Price Checker** | `Ctrl+D` | Clipboard item parsing (`Ctrl+Alt+C` / `Ctrl+C`), canonical Trade2 base resolution, `poe.ninja` sync, expandable Prefix/Suffix listings, and an outlier-trimmed Sell Price Estimator. |
 | `regex-builder` | **Stash & NPC Vendor Regex Search** | `Ctrl+R` | 3-step Base Item + Stat + Preset regex builder (250-char limit), hover-clickable Town Quick Bar HUD widget, `Client.txt` vendor triggers, and right-side Stash Rail highlight arrows. |
 | `item-lookup` | **Wiki, Boss & Guide Lookup** | `Ctrl+K` | Offline Act 1–3 quest bonuses & boss guides, live `poe2wiki.net` search with inline Quick Read extracts, and multi-database links in your preferred browser. |
+| `pob` | **Path of Building (PoE 2)** | `Ctrl+B` (panel), `Ctrl+Shift+T` (passive tree) | Upstream PathOfBuilding-PoE2 calculations, build import/export (codes, XML, `pobb.in`), item upgrade comparisons, passive tree overlay, migration guide, and Next Passive Nodes HUD widget. |
+| `community-addons` | **Community Addons** (off by default) | None | Local campaign route checklists, plus death and map session trackers. |
 
-Core host hotkeys: `Shift+F9` (Toggle HUD / Interactive) and `Shift+F10` (Open Settings & Plugins). All bindings are click-to-rebind in **Settings → General & Plugins**.
+Core host hotkeys: `Shift+F9` (Toggle HUD / Interactive) and `Shift+F10` (Open Settings & Plugins). All bindings are click-to-rebind in **Settings → General**.
 
-> **Just the beginning:** These three modules are only the starting foundation. The platform is designed for the community to add new plugins — such as crafting simulators, Path of Building upgrade comparisons, campaign checklists, loot filter editors, session profit trackers, or custom HUD widgets — directly on top of the host API.
+> **Just the beginning:** These plugins are only the starting foundation. The platform is designed for the community to add new plugins — such as crafting simulators, loot filter editors, session profit trackers, or custom HUD widgets — directly on top of the host API.
 
 ---
 
 ## Community Addons
 
-Enable Community Addons in Settings to import local campaign checklists. See the [route guide](docs/guide/community-addons.md) for two examples, the permission model and the offline author kit.
+Enable Community Addons in Settings to import local campaign checklists. See the [route guide](docs/guide/community-addons.md) for three examples, the permission model and the offline author kit.
 
 ## Extending PoEToolkit (Build Your Own Plugin)
 
@@ -137,7 +139,7 @@ PoEToolkit is engineered from the ground up to respect **Grinding Gear Games' Te
 - **Strict 1-key-to-1-server-action limit** enforced by `validateSingleActionChatCommand()`.
 - **No Cloudflare or CAPTCHA bypasses**; Trade2 session sign-in uses a visible official login window.
 - **Dynamic GGG rate-limit compliance** backed by local SQLite TTL caches.
-- **Zero telemetry**: All configuration, plugin states, and caches stay locally in `<userData>/poetoolkit.sqlite`. Dev logs are automatically disabled in packaged/portable releases.
+- **Zero telemetry**: All configuration, plugin states, and caches stay locally in `<userData>/poetoolkit.sqlite`; settings are also mirrored to `<userData>/poetoolkit-settings.json`. Debug logs are off in packaged/portable releases unless you turn them on with `POETOOLKIT_DEBUG=1`, `--debug` or `--debug-logs`.
 
 ---
 

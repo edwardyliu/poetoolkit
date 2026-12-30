@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Crosshair,
   FolderSync,
@@ -34,6 +34,10 @@ function RegexSearchSettingsTab({
 
   const [accountDraft, setAccountDraft] = useState(settings.stashSearch.accountName);
   const cfg = snapshot.config;
+
+  useEffect(() => {
+    setAccountDraft(settings.stashSearch.accountName);
+  }, [settings.stashSearch.accountName]);
 
   const handleSaveAccount = async () => {
     const trimmed = accountDraft.trim();

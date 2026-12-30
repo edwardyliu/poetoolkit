@@ -179,7 +179,6 @@ describe('DesktopUpdateManager download', () => {
 describe('DesktopUpdateManager install', () => {
   it('starts the installer and then quits', async () => {
     const updater = await readyManager();
-    app.hasSingleInstanceLock.mockReturnValueOnce(true);
     vi.useFakeTimers({ toFake: ['setTimeout'] });
     expect(await updater.installAndRestart()).toEqual({ ok: true });
     expect(app.releaseSingleInstanceLock.mock.invocationCallOrder[0]).toBeLessThan(
@@ -192,7 +191,6 @@ describe('DesktopUpdateManager install', () => {
   it('keeps running when the installer cannot start', async () => {
     const updater = await readyManager();
     spawnResult('error', new Error('spawn EACCES'));
-    app.hasSingleInstanceLock.mockReturnValueOnce(true);
     vi.useFakeTimers({ toFake: ['setTimeout'] });
     expect(await updater.installAndRestart()).toEqual({ ok: false, error: 'spawn EACCES' });
     vi.runAllTimers();

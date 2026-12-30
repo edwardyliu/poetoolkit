@@ -6,7 +6,7 @@
  *
  * @module
  */
-import { splitItemLines } from '../item-parser/lines.js';
+import { parseAdvancedModHeader, parseRequiresLine, splitItemLines, type AdvancedModHeader } from '../item-parser/lines.js';
 import { parsePoE2Item } from '../item-parser/parser.js';
 import type { ParsedItem } from '../types/item.js';
 import type { PobBuildDocument, PobBuildItem } from './types.js';
@@ -83,8 +83,6 @@ export interface PobParsedItemDetails {
   otherExplicits: PobItemModLine[];
 }
 
-const ADVANCED_HEADER_LINE_RE =
-  /^\{\s*(Prefix|Suffix|Implicit|Enchant|Rune|Corrupted Implicit|Master Crafted|Fractured|Desecrated)?\s*Modifier(?:\s+"([^"]+)")?(?:\s*\(Tier:\s*(\d+)\))?.*\}$/i;
 const INLINE_ROLL_RANGE_RE = /(?<!\d)([+-]?\d+(?:\.\d+)?)\([+-]?\d+(?:\.\d+)?-[+-]?\d+(?:\.\d+)?\)/g;
 const AUGMENTED_PAREN_RE = /\s*\(augmented\)/gi;
 const REMINDER_LINE_RE = /^\([^)]+\)$/;
@@ -318,7 +316,7 @@ export function parsePobItemDetails(
   let headerEnded = false;
   let inModsSection = false;
   let remainingImplicits = 0;
-  let pendingAdvHeader: { kind?: 'prefix' | 'suffix' | 'implicit' | 'enchant' | 'rune'; affixName?: string; tier?: string } | null = null;
+  let pendingAdvHeader: AdvancedModHeader | null = null;
   let dividerCount = 0;
 
   const rawExplicits: Array<{
@@ -335,6 +333,9 @@ export function parsePobItemDetails(
   const propertyMatchers: Array<[RegExp, string]> = [
     [/^Physical Damage:\s*(.+)$/i, 'Phys'],
     [/^Elemental Damage:\s*(.+)$/i, 'Elem'],
+    [/^Fire Damage:\s*(.+)$/i, 'Fire'],
+    [/^Cold Damage:\s*(.+)$/i, 'Cold'],
+    [/^Lightning Damage:\s*(.+)$/i, 'Lightning'],
     [/^Chaos Damage:\s*(.+)$/i, 'Chaos'],
     [/^Critical Hit Chance:\s*(.+)$/i, 'Crit'],
     [/^Attacks per Second:\s*(.+)$/i, 'APS'],
@@ -371,6 +372,16 @@ export function parsePobItemDetails(
       remainingImplicits = implicitsCount;
       headerEnded = true;
       inModsSection = true;
+      continue;
+    }
+
+    const requires = parseRequiresLine(rawLine);
+    if (requires) {
+      levelReq = requires.level ?? levelReq;
+      reqStr = requires.str ?? reqStr;
+      reqDex = requires.dex ?? reqDex;
+      reqInt = requires.int ?? reqInt;
+      headerEnded = true;
       continue;
     }
 
@@ -473,20 +484,9 @@ export function parsePobItemDetails(
     }
 
     // Ctrl+Alt+C advanced modifier header
-    const advMatch = rawLine.match(ADVANCED_HEADER_LINE_RE);
-    if (advMatch) {
-      const rawType = (advMatch[1] ?? '').toLowerCase();
-      let kind: 'prefix' | 'suffix' | 'implicit' | 'enchant' | 'rune' | undefined;
-      if (rawType.includes('prefix')) kind = 'prefix';
-      else if (rawType.includes('suffix')) kind = 'suffix';
-      else if (rawType.includes('implicit')) kind = 'implicit';
-      else if (rawType.includes('enchant')) kind = 'enchant';
-      else if (rawType.includes('rune')) kind = 'rune';
-      pendingAdvHeader = {
-        kind,
-        affixName: advMatch[2] || undefined,
-        tier: advMatch[3] ? `T${advMatch[3]}` : undefined,
-      };
+    const advHeader = parseAdvancedModHeader(rawLine);
+    if (advHeader) {
+      pendingAdvHeader = advHeader;
       inModsSection = true;
       continue;
     }
@@ -498,17 +498,6 @@ export function parsePobItemDetails(
       else if (/^Str:/i.test(rawLine)) reqStr = val;
       else if (/^Dex:/i.test(rawLine)) reqDex = val;
       else if (/^Int:/i.test(rawLine)) reqInt = val;
-      continue;
-    }
-    if (rawLine.startsWith('Requires ')) {
-      const lvl = rawLine.match(/Level\s+(\d+)/i);
-      const s = rawLine.match(/(\d+)\s+Str/i);
-      const d = rawLine.match(/(\d+)\s+Dex/i);
-      const i = rawLine.match(/(\d+)\s+Int/i);
-      if (lvl) levelReq = Number(lvl[1]);
-      if (s) reqStr = Number(s[1]);
-      if (d) reqDex = Number(d[1]);
-      if (i) reqInt = Number(i[1]);
       continue;
     }
 
@@ -524,22 +513,24 @@ export function parsePobItemDetails(
       continue;
     }
 
+    const advKind = pendingAdvHeader?.affixType;
+    const affixName = pendingAdvHeader?.affixName;
+    const tier = pendingAdvHeader?.tier ? `T${pendingAdvHeader.tier}` : undefined;
+    const crafted = stripped.crafted || pendingAdvHeader?.origin === 'crafted';
+    const fractured = stripped.fractured || pendingAdvHeader?.origin === 'fractured';
+    const desecrated = stripped.desecrated || pendingAdvHeader?.origin === 'desecrated';
     const baseMod = {
       text: stripped.text,
-      affixName: pendingAdvHeader?.affixName,
-      tier: pendingAdvHeader?.tier,
-      crafted: stripped.crafted || undefined,
-      fractured: stripped.fractured || undefined,
-      desecrated: stripped.desecrated || undefined,
+      affixName,
+      tier,
+      crafted: crafted || undefined,
+      fractured: fractured || undefined,
+      desecrated: desecrated || undefined,
     };
 
     // Route enchant / rune / implicit first
     const resolvedPreKind = stripped.forcedKind ?? (
-      pendingAdvHeader?.kind === 'enchant' ||
-      pendingAdvHeader?.kind === 'rune' ||
-      pendingAdvHeader?.kind === 'implicit'
-        ? pendingAdvHeader.kind
-        : undefined
+      advKind === 'enchant' || advKind === 'rune' || advKind === 'implicit' ? advKind : undefined
     );
 
     if (resolvedPreKind === 'enchant') {
@@ -561,15 +552,12 @@ export function parsePobItemDetails(
     rawExplicits.push({
       text: stripped.text,
       tags: stripped.tags,
-      crafted: stripped.crafted,
-      fractured: stripped.fractured,
-      desecrated: stripped.desecrated,
-      advKind:
-        pendingAdvHeader?.kind === 'prefix' || pendingAdvHeader?.kind === 'suffix'
-          ? pendingAdvHeader.kind
-          : undefined,
-      affixName: pendingAdvHeader?.affixName,
-      tier: pendingAdvHeader?.tier,
+      crafted,
+      fractured,
+      desecrated,
+      advKind: advKind === 'prefix' || advKind === 'suffix' ? advKind : undefined,
+      affixName,
+      tier,
     });
   }
 
@@ -660,10 +648,13 @@ export function parsePobItemDetails(
  */
 export function normalizeClipboardItemForPob(rawClipboardText: string): string {
   const out: string[] = [];
+  let inEnchant = false;
 
   for (const trimmed of splitItemLines(rawClipboardText)) {
     if (!trimmed) continue;
-    if (ADVANCED_HEADER_LINE_RE.test(trimmed)) continue;
+    const header = parseAdvancedModHeader(trimmed);
+    if (header || trimmed === '--------') inEnchant = header?.affixType === 'enchant';
+    if (header) continue;
     if (REMINDER_LINE_RE.test(trimmed)) continue;
     if (trimmed.startsWith('Note:')) continue;
 
@@ -673,7 +664,8 @@ export function normalizeClipboardItemForPob(rawClipboardText: string): string {
       .trim();
 
     if (cleaned) {
-      out.push(cleaned);
+      // Only the removed header may have said that this line is an enchantment.
+      out.push(inEnchant && !/\((?:enchant|rune|implicit)\)$/i.test(cleaned) ? `${cleaned} (enchant)` : cleaned);
     }
   }
 

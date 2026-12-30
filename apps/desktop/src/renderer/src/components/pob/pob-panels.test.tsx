@@ -1,0 +1,268 @@
+import React from 'react';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { createBlankPobBuild, createDefaultPluginRegistry, type PobBuildDocument } from '@poetoolkit/core';
+import { mount, unmountAll } from '../../testing/mount.js';
+import { useToolkitStore as store } from '../../store/useToolkitStore.js';
+import { PassiveTreeOverlay } from './PassiveTreeOverlay.js';
+import { PobMigrationGuide } from './PobMigrationGuide.js';
+import { PobPanel } from './PobPanel.js';
+
+vi.mock('react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react')>()),
+  ...(await import('../../testing/mount.js')).hooks,
+}));
+vi.mock('../../store/useToolkitStore.js', async (importOriginal) => {
+  const { useToolkitStore } = await importOriginal<typeof import('../../store/useToolkitStore.js')>();
+  const select = (selector = (state: ReturnType<typeof useToolkitStore.getState>) => state) =>
+    selector(useToolkitStore.getState());
+  return { useToolkitStore: Object.assign(select, useToolkitStore) };
+});
+vi.mock('./PassiveTreeCanvas.js', () => ({ PassiveTreeCanvas: 'canvas' }));
+
+const graph = {
+  version: '1_0', runtimeVersion: '1', bounds: { minX: 0, maxX: 1, minY: 0, maxY: 1 }, classes: [],
+  nodes: [1, 2, 3].map((id) => ({
+    id, name: `Node ${id}`, kind: 'normal', x: 0, y: 0, group: 1, orbit: 0, orbitIndex: 0, stats: [],
+    neighbors: [id - 1, id + 1].filter((n) => n > 0 && n < 4),
+  })),
+} as never;
+
+const blank = createBlankPobBuild({ id: 'a', name: 'Target', level: 50 });
+const spec = blank.treeSpecs[0];
+const staged: PobBuildDocument = {
+  ...blank,
+  activeSpecIndex: 1,
+  treeSpecs: [
+    { ...spec, title: 'Early', nodes: [1] },
+    { ...spec, title: 'Mid', nodes: [1, 2] },
+    { ...spec, title: 'Late', nodes: [1, 2, 3] },
+  ],
+};
+const meta = (doc: PobBuildDocument) => ({ ...doc, isActive: true }) as never;
+
+const api = {
+  pobUpdatePassives: vi.fn(),
+  pobCreateBuild: vi.fn(),
+  pobSaveBuild: vi.fn(),
+  pobEquipItem: vi.fn(),
+  pobGetTreeGraph: vi.fn(),
+  pobGetActiveBuild: vi.fn(async () => null),
+  pobGetBuild: vi.fn(),
+  pobListSnapshots: vi.fn(async (): Promise<unknown[]> => []),
+  pobSaveSnapshot: vi.fn(),
+  pobRestoreSnapshot: vi.fn(),
+  pobDeleteSnapshot: vi.fn(),
+  pobGetMigrationProgress: vi.fn(async () => []),
+};
+
+beforeAll(() => vi.stubGlobal('React', React));
+beforeEach(() => {
+  vi.resetAllMocks();
+  api.pobListSnapshots.mockResolvedValue([]);
+  api.pobGetMigrationProgress.mockResolvedValue([]);
+  api.pobGetActiveBuild.mockResolvedValue(null);
+  vi.stubGlobal('window', { poetoolkit: api });
+  store.setState({ plugins: createDefaultPluginRegistry().listSnapshots() });
+});
+afterEach(() => {
+  unmountAll();
+  store.setState(store.getInitialState(), true);
+});
+afterAll(() => vi.unstubAllGlobals());
+
+const show = (doc: PobBuildDocument) =>
+  store.setState({ pobActiveBuild: doc, pobBuilds: [meta(doc)], pobTreeGraph: graph });
+const guide = () => <PobMigrationGuide targetBuild={store.getState().pobActiveBuild!} targetSummary={null} />;
+const toast = () => store.getState().toast?.message;
+
+/** The guide reads its target from props, so it is mounted under a parent that follows the store. */
+function Guide() {
+  return guide();
+}
+
+it('queues migration nodes on the stage being migrated from and keeps the plan on screen', async () => {
+  show(staged);
+  const view = mount(<Guide />);
+  api.pobUpdatePassives.mockImplementation(async ({ specIndex }) => ({
+    doc: { ...staged, activeSpecIndex: specIndex }, summary: null, builds: [], summaryPending: true,
+  }));
+  view.click('Queue 1 Nodes to HUD');
+  expect(api.pobUpdatePassives).toHaveBeenCalledWith({ buildId: 'a', specIndex: 0, plannedNodes: [2] });
+  await view.settle();
+  expect(store.getState().pobActiveBuild?.activeSpecIndex).toBe(0);
+  expect(toast()).toContain('Queued 1 passives');
+  expect(view.query('Queue 1 Nodes to HUD')).toBeDefined();
+});
+
+it('reports a failed queue and offers none without a stage to queue on', async () => {
+  show(staged);
+  const view = mount(<Guide />);
+  api.pobUpdatePassives.mockRejectedValue(new Error('disabled'));
+  view.click('Queue 1 Nodes to HUD');
+  await view.settle();
+  expect(toast()).toBe('disabled');
+  view.click('Current Progress');
+  expect(view.all().some((n) => n.props.title === view.get('Tree Diff').props.title)).toBe(true);
+  expect(view.query('Queue 2 Nodes to HUD')).toBeUndefined();
+});
+
+it('keeps the chosen stages when the build list refreshes', () => {
+  show(staged);
+  const view = mount(<Guide />);
+  const stages = () => view.all().filter((n) => n.type === 'select').map((n) => n.props.value);
+  const [from, to] = view.all().filter((n) => n.type === 'select');
+  (from.props.onChange as (e: unknown) => void)({ target: { value: '0' } });
+  (to.props.onChange as (e: unknown) => void)({ target: { value: '2' } });
+  expect(stages()).toEqual([0, 2]);
+  store.setState({ pobBuilds: [meta(staged), meta({ ...blank, id: 'b' })] });
+  expect(stages()).toEqual([0, 2]);
+  store.setState({ pobActiveBuild: { ...staged, activeSpecIndex: 2 } });
+  expect(stages()).toEqual([1, 2]);
+});
+
+it('names each migration phase button by its own content', () => {
+  show(staged);
+  const phases = mount(<Guide />).all().filter((n) => n.type === 'button' && 'aria-expanded' in n.props);
+  expect(phases.length).toBeGreaterThan(1);
+  expect(phases.every((n) => n.props['aria-label'] === undefined && n.props['aria-expanded'] === true)).toBe(true);
+});
+
+it('only reports a created profile when the build was created', async () => {
+  show(blank);
+  const view = mount(<Guide />);
+  api.pobCreateBuild.mockRejectedValueOnce(new Error('disk full'));
+  view.click('Snapshot My Character Build');
+  await view.settle();
+  expect(toast()).toBe('disk full');
+});
+
+it('diffs the tree against the selected To Stage, read-only while it is not the active one', () => {
+  show({ ...staged, activeSpecIndex: 1 });
+  const view = mount(<Guide />);
+  const to = view.all().filter((n) => n.type === 'select')[1];
+  (to.props.onChange as (e: unknown) => void)({ target: { value: '2' } });
+  view.click('Tree Diff');
+  expect(store.getState().pobTreeCompareOverride).toMatchObject({ nodes: [1], specIndex: 2 });
+
+  const overlay = mount(<PassiveTreeOverlay />);
+  const canvas = () => overlay.all().find((n) => n.type === 'canvas')!.props;
+  expect(canvas()).toMatchObject({ allocatedNodes: [1, 2, 3], compareSpecNodes: [1], buildId: undefined });
+  expect(canvas().onEditTree).toBeUndefined();
+  expect(overlay.text()).toContain('Late (view only)');
+  overlay.click('Clear migration diff');
+  expect(canvas()).toMatchObject({ allocatedNodes: [1, 2], buildId: 'a' });
+  expect(canvas().onEditTree).toBeTypeOf('function');
+});
+
+it('drops the migration diff when the overlay closes by any route', () => {
+  show(staged);
+  store.setState({
+    fullViewportOverlayPluginId: 'pob',
+    pobTreeCompareOverride: { label: 'Early', nodes: [1], specIndex: 2 },
+  });
+  mount(<PassiveTreeOverlay />).unmount();
+  expect(store.getState().pobTreeCompareOverride).not.toBeNull();
+  const overlay = mount(<PassiveTreeOverlay />);
+  store.getState().setFullViewportOverlay(null);
+  overlay.unmount();
+  expect(store.getState().pobTreeCompareOverride).toBeNull();
+});
+
+it.each([
+  ['panel', () => <PobPanel />],
+  ['overlay', () => <PassiveTreeOverlay />],
+] as const)('shows a failed tree load in the %s and retries it', async (where, element) => {
+  show(blank);
+  store.setState({ pobTreeGraph: null });
+  api.pobGetTreeGraph.mockRejectedValueOnce(new Error('No runtime installed.')).mockResolvedValueOnce(graph);
+  const view = mount(element());
+  if (where === 'panel') view.click('Passives (0)');
+  await view.settle();
+  expect(view.text()).toContain('No runtime installed.');
+  view.click('Retry');
+  await view.settle();
+  expect(view.text()).not.toContain('No runtime installed.');
+  expect(view.all().some((n) => n.type === 'canvas')).toBe(true);
+});
+
+it('keeps both config toggles made before the first recalculation returns', () => {
+  show(blank);
+  api.pobSaveBuild.mockReturnValue(new Promise(() => {}));
+  const view = mount(<PobPanel />);
+  view.click('Skills & Config (0)');
+  const toggles = view.all().filter((n) => n.type === 'input' && n.props.type === 'checkbox');
+  // Both handlers come from the same render, as with two quick clicks.
+  for (const toggle of toggles.slice(0, 2)) {
+    (toggle.props.onChange as (e: unknown) => void)({ target: { checked: true } });
+  }
+  expect(api.pobSaveBuild.mock.calls[1][0].config.entries).toEqual({
+    usePowerCharges: true, useFrenzyCharges: true,
+  });
+});
+
+it('saves level and ascendancy once, on commit', () => {
+  show(blank);
+  api.pobUpdatePassives.mockReturnValue(new Promise(() => {}));
+  const view = mount(<PobPanel />);
+  view.click('Snapshots & Notes');
+  view.change('Character level', { value: '' });
+  expect(view.get('Character level').props.value).toBe('');
+  view.blur('Character level');
+  expect(view.get('Character level').props.value).toBe('50');
+  view.change('Character level', { value: '120.4' });
+  expect(api.pobUpdatePassives).not.toHaveBeenCalled();
+  view.blur('Character level');
+  expect(api.pobUpdatePassives).toHaveBeenLastCalledWith({ buildId: 'a', level: 100 });
+  view.change('Ascendancy', { value: 'Deadeye' });
+  expect(api.pobUpdatePassives).toHaveBeenCalledTimes(1);
+  view.blur('Ascendancy');
+  expect(api.pobUpdatePassives).toHaveBeenLastCalledWith({ buildId: 'a', ascendancyName: 'Deadeye' });
+});
+
+it('keeps pasted item text and the new build form when the action fails', async () => {
+  show(blank);
+  api.pobEquipItem.mockRejectedValue(new Error('Not an item'));
+  api.pobCreateBuild.mockRejectedValue(new Error('disk full'));
+  const view = mount(<PobPanel />);
+  view.click('Paste item text into Helmet');
+  view.change('Copied item text', { value: 'broken' });
+  view.click('Equip & Recalculate');
+  await view.settle();
+  expect(view.get('Copied item text').props.value).toBe('broken');
+  view.click('New');
+  view.change('New build name', { value: 'My build' });
+  view.click('Create Build');
+  await view.settle();
+  expect(view.get('New build name').props.value).toBe('My build');
+});
+
+it('reports failed snapshot actions', async () => {
+  show(blank);
+  api.pobListSnapshots.mockResolvedValue([{ id: 's', buildId: 'a', label: 'Act 1', level: 5 }]);
+  const view = mount(<PobPanel />);
+  view.click('Snapshots & Notes');
+  await view.settle();
+  for (const [name, call] of [
+    ['Snapshot', api.pobSaveSnapshot],
+    ['Restore', api.pobRestoreSnapshot],
+    ['Delete snapshot Act 1', api.pobDeleteSnapshot],
+  ] as const) {
+    call.mockRejectedValue(new Error(`${name} failed`));
+    view.click(name);
+    await view.settle();
+    expect(toast()).toBe(`${name} failed`);
+  }
+});
+
+it('ignores a snapshot list that arrives after switching builds', async () => {
+  show(blank);
+  let finish: (rows: unknown[]) => void = () => {};
+  api.pobListSnapshots.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const view = mount(<PobPanel />);
+  view.click('Snapshots & Notes');
+  show({ ...blank, id: 'b' });
+  await view.settle();
+  finish([{ id: 's', buildId: 'a', label: 'Old build', level: 5 }]);
+  await view.settle();
+  expect(view.text()).not.toContain('Old build');
+});

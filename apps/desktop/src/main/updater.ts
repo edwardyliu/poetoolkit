@@ -10,6 +10,7 @@ import {
   type FetchLike,
   type UpdateState,
 } from '@poetoolkit/core';
+import { acquireSingleInstanceLock, releaseSingleInstanceLock } from './single-instance.js';
 
 /** Aborts a download that receives no data for this long. */
 const DOWNLOAD_STALL_TIMEOUT_MS = 30_000;
@@ -261,7 +262,6 @@ export class DesktopUpdateManager {
       return { ok: false, error: 'Downloaded installer file is missing. Download the update again.' };
     }
 
-    const hadInstanceLock = app.hasSingleInstanceLock();
     try {
       if (!(await this.confirmInstallSource())) return { ok: false, error: 'Update cancelled.' };
       if ((await sha256File(installer.path)) !== installer.sha256) {
@@ -273,7 +273,7 @@ export class DesktopUpdateManager {
       }
 
       // A portable build or AppImage starts before this process exits, so it needs the lock.
-      if (hadInstanceLock) app.releaseSingleInstanceLock();
+      releaseSingleInstanceLock();
       if (process.platform === 'win32') {
         // Without --force-run, a silent install does not start the app again.
         const isNsisSetup = /setup|installer/i.test(path.basename(installer.path));
@@ -290,7 +290,7 @@ export class DesktopUpdateManager {
       }, 350);
       return { ok: true };
     } catch (err) {
-      if (hadInstanceLock) app.requestSingleInstanceLock();
+      acquireSingleInstanceLock();
       return {
         ok: false,
         error: err instanceof Error ? err.message : 'Unable to launch installer.',

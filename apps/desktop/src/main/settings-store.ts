@@ -11,16 +11,46 @@ import type { LocalSqliteStore } from '@poetoolkit/native-os';
 
 const SQLITE_SETTINGS_KEY = 'app_settings';
 
+/** What happened to stored settings that failed validation. */
+export interface SettingsRecovery {
+  /** File name (in the user-data directory) of the untouched copy, or `null` if it could not be written. */
+  backup: string | null;
+  /** Top-level settings reset to their defaults, or `'all'` when nothing could be kept. */
+  reset: string[] | 'all';
+}
+
+/** Validates stored settings, dropping only the top-level keys that are invalid. */
+function salvageSettings(stored: unknown): { settings: AppSettings; reset: string[] } | null {
+  const parsed = AppSettingsSchema.safeParse(stored);
+  if (parsed.success) return { settings: parsed.data, reset: [] };
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return null;
+  const reset = [...new Set(parsed.error.issues.map((issue) => String(issue.path[0])))];
+  const kept = Object.fromEntries(Object.entries(stored).filter(([key]) => !reset.includes(key)));
+  const retried = AppSettingsSchema.safeParse(kept);
+  return retried.success ? { settings: retried.data, reset } : null;
+}
+
+function tryParseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Persistent, Zod-validated configuration store backed by both our local SQLite database
  * (`kv_state`) and an atomic human-readable JSON mirror (`poetoolkit-settings.json`).
  *
  * Automatically migrates existing JSON settings into SQLite on first launch and ensures
- * preferences, hotkeys, custom regex presets, and window layouts survive app updates.
+ * preferences, hotkeys, custom regex presets, and window layouts survive app updates. Stored
+ * settings that fail validation are backed up, and only the invalid top-level keys are reset.
  */
 export class JsonSettingsStore {
   private readonly filePath: string;
   private cached: AppSettings;
+  /** Set when the stored settings failed validation at startup; `null` otherwise. */
+  recovery: SettingsRecovery | null = null;
 
   constructor(
     userDataDir: string,
@@ -32,10 +62,13 @@ export class JsonSettingsStore {
   }
 
   private load(defaultClientLogPath?: string | null): AppSettings {
+    let rejected: unknown = null;
+
     // 1. Primary source: SQLite kv_state
     if (this.localDb) {
       const fromDb = this.localDb.getJson<unknown>(SQLITE_SETTINGS_KEY);
       if (fromDb) {
+        rejected = fromDb;
         const parsed = AppSettingsSchema.safeParse(fromDb);
         if (parsed.success) {
           const settings = parsed.data;
@@ -60,6 +93,7 @@ export class JsonSettingsStore {
     try {
       if (fs.existsSync(this.filePath)) {
         const raw = fs.readFileSync(this.filePath, 'utf8');
+        rejected ??= raw;
         const parsed = AppSettingsSchema.safeParse(JSON.parse(raw));
         if (parsed.success) {
           const settings = parsed.data;
@@ -77,7 +111,19 @@ export class JsonSettingsStore {
       // Fall back to safe defaults if config is corrupted
     }
 
-    // 3. Fresh install defaults with curated Vendor & Stash starter presets
+    // 3. Neither copy is valid: back it up before it is overwritten, and keep what still validates
+    if (rejected) {
+      const backup = this.backUpRejected(rejected);
+      const salvaged = salvageSettings(typeof rejected === 'string' ? tryParseJson(rejected) : rejected);
+      this.recovery = { backup, reset: salvaged?.reset ?? 'all' };
+      if (salvaged) {
+        salvaged.settings.clientLogPath ||= defaultClientLogPath ?? '';
+        this.persist(salvaged.settings);
+        return salvaged.settings;
+      }
+    }
+
+    // 4. Fresh install defaults with curated Vendor & Stash starter presets
     const fresh: AppSettings = {
       ...DEFAULT_APP_SETTINGS,
       clientLogPath: defaultClientLogPath ?? '',
@@ -89,6 +135,17 @@ export class JsonSettingsStore {
     };
     this.persist(fresh);
     return fresh;
+  }
+
+  private backUpRejected(rejected: unknown): string | null {
+    const name = `poetoolkit-settings.rejected-${Date.now()}.json`;
+    try {
+      const text = typeof rejected === 'string' ? rejected : JSON.stringify(rejected, null, 2);
+      fs.writeFileSync(path.join(path.dirname(this.filePath), name), text, 'utf8');
+      return name;
+    } catch {
+      return null;
+    }
   }
 
   get(): AppSettings {

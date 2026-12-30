@@ -32,7 +32,12 @@ export const ipcMain = {
 /** Mock of `electron.clipboard`. */
 export const clipboard = { writeText: vi.fn(async () => {}), readText: vi.fn(async () => '') };
 /** Mock of `electron.dialog`. */
-export const dialog = { showOpenDialog: anyMock(), showSaveDialog: anyMock(), showMessageBox: anyMock() };
+export const dialog = {
+  showOpenDialog: anyMock(),
+  showSaveDialog: anyMock(),
+  showErrorBox: anyMock(),
+  showMessageBox: anyMock(),
+};
 /** Mock of `electron.shell`. */
 export const shell = { openExternal: anyMock(), openPath: anyMock() };
 /** Mock of `electron.app` (unpackaged). */
@@ -42,9 +47,17 @@ export const app = {
   isPackaged: false,
   getVersion: vi.fn(() => '0.0.0-test'),
   getAppPath: vi.fn(() => '/nonexistent-app'),
-  hasSingleInstanceLock: vi.fn(() => false),
-  releaseSingleInstanceLock: anyMock(),
+  getPath: anyMock(),
+  on: anyMock(),
+  whenReady: vi.fn(async () => {}),
   requestSingleInstanceLock: vi.fn(() => true),
+  releaseSingleInstanceLock: anyMock(),
+};
+/** Mock of `electron.protocol`. */
+export const protocol = { registerSchemesAsPrivileged: anyMock() };
+/** Mock of `electron.session`. */
+export const session = {
+  defaultSession: { setPermissionRequestHandler: anyMock(), setPermissionCheckHandler: anyMock() },
 };
 /** Mock of `electron.screen`; the cursor sits at (150, 130). */
 export const screen = { getCursorScreenPoint: vi.fn(() => ({ x: 150, y: 130 })) };
@@ -78,8 +91,38 @@ export class Tray {
   }
 }
 
-/** Placeholder for `electron.BrowserWindow` (not constructed in unit tests). */
-export class BrowserWindow {}
+/** Mock of `electron.BrowserWindow` that records every window it creates. */
+export class BrowserWindow {
+  /** Windows created since the last {@link resetElectronMock}. */
+  static created: BrowserWindow[] = [];
+  /** Mocked `loadURL`, shared by every window so a test can set its result up front. */
+  static loadURL = anyMock();
+  /** Whether `close` was called. */
+  closed = false;
+  /** Mocked `removeMenu`. */
+  removeMenu = anyMock();
+  /** Mocked `loadFile`. */
+  loadFile = anyMock();
+  /** Delegates to the shared {@link BrowserWindow.loadURL} mock. */
+  loadURL = (url: string) => BrowserWindow.loadURL(url);
+  /** Mocked `webContents`; `listeners` holds the handlers added with `on`. */
+  webContents = {
+    listeners: new Map<string, AnyHandler>(),
+    on: (event: string, listener: AnyHandler) => this.webContents.listeners.set(event, listener),
+    setWindowOpenHandler: anyMock(),
+  };
+  constructor() {
+    BrowserWindow.created.push(this);
+  }
+  /** Marks the window closed. */
+  close(): void {
+    this.closed = true;
+  }
+  /** Whether the window was closed. */
+  isDestroyed(): boolean {
+    return this.closed;
+  }
+}
 
 /**
  * Calls the handler registered for `channel`, as `ipcRenderer.invoke` would.
@@ -98,5 +141,6 @@ export async function invokeIpc<T = unknown>(channel: string, ...args: unknown[]
 export function resetElectronMock(): void {
   ipcHandlers.clear();
   ipcListeners.clear();
+  BrowserWindow.created = [];
   vi.clearAllMocks();
 }

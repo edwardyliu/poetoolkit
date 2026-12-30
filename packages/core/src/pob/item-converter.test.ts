@@ -312,4 +312,47 @@ Mysterious Custom Effect Without Known Keywords
       'Mysterious Custom Effect Without Known Keywords',
     );
   });
+
+  it('reads fractured headers, one-line requirements, and single-element damage lines', () => {
+    const details = parsePobItemDetails(`Item Class: Bows
+Rarity: Rare
+Doom Volley
+Dualstring Bow
+--------
+Physical Damage: 40-100
+Fire Damage: 10-20 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.20
+--------
+Requires: Level 65, 160 (unmet) Dex
+--------
+Item Level: 80
+--------
+{ Implicit Modifier }
++1 to Spirit
+{ Fractured Prefix Modifier "Hale" (Tier: 3) — Life }
++60(50-69) to maximum Life`);
+    expect(details).toMatchObject({ levelReq: 65, reqDex: 160, itemLevel: 80, suffixes: [], otherExplicits: [] });
+    expect(details.properties.map((p) => p.label)).toEqual(['Phys', 'Fire', 'Crit', 'APS']);
+    expect(details.implicits.map((m) => m.text)).toEqual(['+1 to Spirit']);
+    expect(details.prefixes).toEqual([
+      expect.objectContaining({ text: '+60 to maximum Life', affixName: 'Hale', tier: 'T3', fractured: true }),
+    ]);
+    expect(parsePobItemDetails('Rarity: RARE\nA\nGold Ring\nRequires Level 40\n+5 to Strength')).toMatchObject({
+      levelReq: 40,
+      baseType: 'Gold Ring',
+    });
+  });
+
+  it('keeps an enchantment marked after its header is removed', () => {
+    const text = normalizeClipboardItemForPob(`{ Corruption Enhancement — Attribute }
++10(5-10) to Strength
+5% increased Armour (enchant)
+--------
+{ Unique Modifier — Life }
++50 to maximum Life`);
+    expect(text).toBe(
+      '+10 to Strength (enchant)\n5% increased Armour (enchant)\n--------\n+50 to maximum Life',
+    );
+  });
 });

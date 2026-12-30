@@ -1,6 +1,6 @@
 import { POETOOLKIT_USER_AGENT } from '../version.js';
 import type { ParsedItem, ParsedMod } from '../types/item.js';
-import type { FetchLike } from './poe-ninja.js';
+import type { FetchLike, FetchResponseLike } from './poe-ninja.js';
 import { GggDynamicRateLimiter, type RateLimitSnapshot } from './rate-limiter.js';
 import { buildTrade2BrowserUrl } from './urls.js';
 
@@ -109,9 +109,14 @@ export interface TradeSearchResult {
   queryPayload: Record<string, unknown>;
   rateLimit: RateLimitSnapshot;
   fromCache: boolean;
+  /** IDs of enabled mod filters left out of the query because no Trade2 stat matches them. */
+  unappliedModIds?: string[];
   requiresBrowserAuth?: boolean;
   error?: string;
 }
+
+/** A price check reports the cooldown instead of waiting for it when it is longer than this. */
+const MAX_RATE_LIMIT_WAIT_MS = 5_000;
 
 /**
  * Authoritative mapping from PoE 2 clipboard `Item Class:` strings to official
@@ -298,21 +303,33 @@ export class Trade2Client {
     return this.rateLimiter.getSnapshot();
   }
 
+  private request(
+    scope: 'data' | 'search' | 'fetch',
+    url: string,
+    init: Parameters<FetchLike>[1] = {},
+  ): Promise<FetchResponseLike> {
+    return this.rateLimiter.request(
+      this.fetcher,
+      url,
+      {
+        ...init,
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': POETOOLKIT_USER_AGENT,
+          ...init.headers,
+        },
+      },
+      { scope, maxWaitMs: MAX_RATE_LIMIT_WAIT_MS },
+    );
+  }
+
   /**
    * Fetches active Path of Exile 2 leagues directly from `/api/trade2/data/leagues`
    * (e.g. `Conquerors of Wraeclast`, `HC Conquerors of Wraeclast`, `Standard`, `Hardcore`).
    */
   async fetchLeagues(): Promise<Trade2LeagueInfo[]> {
     try {
-      const res = await this.rateLimiter.schedule(() =>
-        this.fetcher('https://www.pathofexile.com/api/trade2/data/leagues', {
-          headers: {
-            Accept: 'application/json',
-            'User-Agent': POETOOLKIT_USER_AGENT,
-          },
-        }),
-      );
-      this.rateLimiter.updateFromHeaders(res.headers, res.status);
+      const res = await this.request('data', 'https://www.pathofexile.com/api/trade2/data/leagues');
       if (!res.ok) return [];
       const json = (await res.json()) as {
         result?: Array<{ id?: string; text?: string; realm?: string }>;
@@ -344,15 +361,7 @@ export class Trade2Client {
 
     this.itemsLoadPromise = (async () => {
       try {
-        const res = await this.rateLimiter.schedule(() =>
-          this.fetcher('https://www.pathofexile.com/api/trade2/data/items', {
-            headers: {
-              Accept: 'application/json',
-              'User-Agent': POETOOLKIT_USER_AGENT,
-            },
-          }),
-        );
-        this.rateLimiter.updateFromHeaders(res.headers, res.status);
+        const res = await this.request('data', 'https://www.pathofexile.com/api/trade2/data/items');
         if (!res.ok) return 0;
 
         const json = (await res.json()) as {
@@ -529,15 +538,7 @@ export class Trade2Client {
     }
 
     try {
-      const res = await this.rateLimiter.schedule(() =>
-        this.fetcher('https://www.pathofexile.com/api/trade2/data/stats', {
-          headers: {
-            Accept: 'application/json',
-            'User-Agent': POETOOLKIT_USER_AGENT,
-          },
-        }),
-      );
-      this.rateLimiter.updateFromHeaders(res.headers, res.status);
+      const res = await this.request('data', 'https://www.pathofexile.com/api/trade2/data/stats');
       if (!res.ok) return 0;
 
       const json = (await res.json()) as {
@@ -590,6 +591,12 @@ export class Trade2Client {
               : 'explicit';
 
     return candidates.find((c) => c.type === preferredType) ?? candidates[0];
+  }
+
+  private resolveStatId(item: ParsedItem, selected: SelectedModFilter): string | undefined {
+    if (selected.tradeStatId) return selected.tradeStatId;
+    const parsedMod = item.mods.find((m) => m.id === selected.modId);
+    return parsedMod ? this.matchTradeStat(parsedMod)?.id : undefined;
   }
 
   /**
@@ -682,8 +689,7 @@ export class Trade2Client {
     const statFilters: Array<Record<string, unknown>> = [];
     for (const selected of options.modFilters ?? []) {
       if (!selected.enabled) continue;
-      const parsedMod = item.mods.find((m) => m.id === selected.modId);
-      const statId = selected.tradeStatId ?? (parsedMod ? this.matchTradeStat(parsedMod)?.id : undefined);
+      const statId = this.resolveStatId(item, selected);
       if (!statId) continue;
 
       const valueObj: Record<string, number> = {};
@@ -724,6 +730,9 @@ export class Trade2Client {
     }
 
     const queryPayload = this.buildQueryPayload(options);
+    const unappliedModIds = (options.modFilters ?? [])
+      .filter((f) => f.enabled && !this.resolveStatId(options.item, f))
+      .map((f) => f.modId);
     const cacheKey = `${league}:${JSON.stringify(queryPayload)}`;
     const now = Date.now();
     const cached = this.searchCache.get(cacheKey);
@@ -732,6 +741,7 @@ export class Trade2Client {
         ...cached.result,
         rateLimit: this.rateLimiter.getSnapshot(),
         fromCache: true,
+        unappliedModIds,
       };
     }
 
@@ -739,19 +749,11 @@ export class Trade2Client {
 
     try {
       const searchUrl = `https://www.pathofexile.com/api/trade2/search/poe2/${encodeURIComponent(league)}`;
-      const searchRes = await this.rateLimiter.schedule(() =>
-        this.fetcher(searchUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            'User-Agent': POETOOLKIT_USER_AGENT,
-          },
-          body: JSON.stringify(queryPayload),
-        }),
-      );
-
-      this.rateLimiter.updateFromHeaders(searchRes.headers, searchRes.status);
+      const searchRes = await this.request('search', searchUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(queryPayload),
+      });
 
       if (searchRes.status === 401 || searchRes.status === 403) {
         return {
@@ -761,6 +763,7 @@ export class Trade2Client {
           queryPayload,
           rateLimit: this.rateLimiter.getSnapshot(),
           fromCache: false,
+          unappliedModIds,
           requiresBrowserAuth: true,
           error:
             'GGG Trade API requested browser sign-in or Cloudflare verification. Use "Sign In to PoE2 Trade" or open directly in your browser.',
@@ -775,7 +778,8 @@ export class Trade2Client {
           queryPayload,
           rateLimit: this.rateLimiter.getSnapshot(),
           fromCache: false,
-          error: 'GGG Trade API rate limit reached. Cooldown active — please retry in a few seconds.',
+          unappliedModIds,
+          error: `GGG Trade API rate limit reached. Please retry in ${this.rateLimiter.describeWait('search')}.`,
         };
       }
 
@@ -788,6 +792,7 @@ export class Trade2Client {
           queryPayload,
           rateLimit: this.rateLimiter.getSnapshot(),
           fromCache: false,
+          unappliedModIds,
           error: `Trade API returned HTTP ${searchRes.status}${text ? `: ${text.slice(0, 140)}` : ''}`,
         };
       }
@@ -812,21 +817,14 @@ export class Trade2Client {
           queryPayload,
           rateLimit: this.rateLimiter.getSnapshot(),
           fromCache: false,
+          unappliedModIds,
         };
         this.searchCache.set(cacheKey, { expiresAt: now + 90_000, result: emptyResult });
         return emptyResult;
       }
 
       const fetchUrl = `https://www.pathofexile.com/api/trade2/fetch/${resultIds.join(',')}?query=${encodeURIComponent(queryId)}&realm=poe2`;
-      const fetchRes = await this.rateLimiter.schedule(() =>
-        this.fetcher(fetchUrl, {
-          headers: {
-            Accept: 'application/json',
-            'User-Agent': POETOOLKIT_USER_AGENT,
-          },
-        }),
-      );
-      this.rateLimiter.updateFromHeaders(fetchRes.headers, fetchRes.status);
+      const fetchRes = await this.request('fetch', fetchUrl);
 
       if (!fetchRes.ok) {
         return {
@@ -837,7 +835,11 @@ export class Trade2Client {
           queryPayload,
           rateLimit: this.rateLimiter.getSnapshot(),
           fromCache: false,
-          error: `Found ${total} results, but fetching listing details failed (HTTP ${fetchRes.status}).`,
+          unappliedModIds,
+          error:
+            fetchRes.status === 429
+              ? `Found ${total} results, but the GGG Trade API rate limit was reached. Please retry in ${this.rateLimiter.describeWait('fetch')}.`
+              : `Found ${total} results, but fetching listing details failed (HTTP ${fetchRes.status}).`,
         };
       }
 
@@ -939,6 +941,7 @@ export class Trade2Client {
         queryPayload,
         rateLimit: this.rateLimiter.getSnapshot(),
         fromCache: false,
+        unappliedModIds,
       };
 
       this.searchCache.set(cacheKey, { expiresAt: now + 90_000, result: finalResult });
@@ -951,6 +954,7 @@ export class Trade2Client {
         queryPayload,
         rateLimit: this.rateLimiter.getSnapshot(),
         fromCache: false,
+        unappliedModIds,
         error: err instanceof Error ? err.message : 'Network error reaching PoE 2 Trade API.',
       };
     }
