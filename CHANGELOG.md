@@ -93,6 +93,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Zooming the passive tree no longer scrolls the panel around it, and screen readers announce the tree by name.
 - Price check: changing the league clears the old listings and updates the links and estimate, and automatic search runs once per captured item instead of each time the overlay opens.
 - Running from source: `npm run dev` works right after `npm install`.
+- Exporting a shared PoB build with an oversized item line to a `.build` file no longer freezes the app.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

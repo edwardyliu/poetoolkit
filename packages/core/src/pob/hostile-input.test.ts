@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parsePoE2Item } from '../item-parser/parser.js';
-import { parsePobXml } from './codec.js';
+import { createBlankPobBuild, parsePobXml } from './codec.js';
+import { exportPobBuildToInGameJson } from './ingame-build-codec.js';
 import { normalizeClipboardItemForPob, parsePobItemDetails } from './item-converter.js';
 
 const wrap = (inner: string) => `<PathOfBuilding2><Build level="1"/>${inner}</PathOfBuilding2>`;
@@ -56,5 +57,18 @@ describe('hostile build and item text', () => {
       expect(parsePoE2Item(text)?.name).toBe('Foo');
     });
     expect(ms).toBeLessThan(250);
+  });
+
+  it('exports a build with a very long item line to a .build file quickly', () => {
+    const rawText = `Rarity: Rare\nFoo\nGold Ring\ncorrupted${' '.repeat(31_000)}x\n+50 to maximum Life`;
+    const blank = createBlankPobBuild({ id: 'shared' });
+    const doc = {
+      ...blank,
+      items: [{ id: 1, name: 'Foo', baseType: 'Gold Ring', rarity: 'Rare' as const, rawText }],
+      itemSets: blank.itemSets.map((set) => ({ ...set, slots: { 'Ring 1': 1 } })),
+    };
+    let json = '';
+    expect(timed(() => { json = JSON.stringify(exportPobBuildToInGameJson(doc, {})); })).toBeLessThan(250);
+    expect(json).toContain('maximum Life');
   });
 });
