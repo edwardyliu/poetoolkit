@@ -104,6 +104,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Price check: flavour text of corrupted or priced Uniques is no longer listed as modifiers, catalyst quality is read, and modifiers marked "Unscalable Value" can be searched.
 - Codex: campaign rewards no longer mention the removed Cruel difficulty, and the Valley of the Titans reward is up to date.
 - Price checks during a stash sync no longer cause a GGG lockout: both count toward the same limit, and a price check does not wait behind the sync.
+- Price checks, wiki links and PoB comparisons work for items your character cannot use. The game's warning line was read as the item's name.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
