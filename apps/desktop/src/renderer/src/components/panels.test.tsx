@@ -35,6 +35,7 @@ const api = {
   sendRegexToGame: vi.fn(),
   setOverlayMousePassthrough: vi.fn(),
   searchTrade2: vi.fn(),
+  parseItemText: vi.fn(),
   searchCodex: vi.fn(),
   fetchWikiSummary: vi.fn(),
   openExternalUrl: vi.fn(),
@@ -117,6 +118,9 @@ it('keeps an auto-detected account when the regex settings field is left untouch
 // ---- Price check ----
 
 const [first, second] = POE2_SAMPLE_ITEMS.map((s) => ({ item: parsePoE2Item(s.clipboardText) }) as never);
+/** Shows an item as if the Price Check hotkey had just captured it. */
+const capture = (result: never) =>
+  store.setState({ parsedItemResult: result, autoSearchItem: (result as { item: never }).item });
 const listing = {
   id: '1', itemName: 'Listed', baseType: 'Bow', priceAmount: 7, priceCurrency: 'exalted', prefixes: [],
   suffixes: [{ text: '+30% to Fire Resistance' }], implicits: [], otherMods: [], properties: [],
@@ -141,7 +145,7 @@ it('drops a Trade2 result that arrives after the item changed', async () => {
 it.each([true, false])('reports a failed Trade2 search (automatic: %s)', async (compactOverlay) => {
   setPluginConfig('price-check', { autoSearchOnCapture: true });
   api.searchTrade2.mockRejectedValue(new Error('offline'));
-  store.setState({ parsedItemResult: first });
+  capture(first);
   const view = mount(<PriceCheckPanel compactOverlay={compactOverlay} />);
   if (!compactOverlay) {
     const search = view.all().find((n) => n.type === 'button' && /Search|Live/.test(String(n.children)))!;
@@ -155,7 +159,7 @@ it.each([true, false])('reports a failed Trade2 search (automatic: %s)', async (
 it('opens listing details from a button that is separate from Whisper', async () => {
   setPluginConfig('price-check', { autoSearchOnCapture: true });
   api.searchTrade2.mockResolvedValue({ listings: [listing], total: 1 });
-  store.setState({ parsedItemResult: first });
+  capture(first);
   const view = mount(<PriceCheckPanel compactOverlay />);
   await view.settle();
   const toggle = () => view.all().find((n) => n.type === 'button' && 'aria-expanded' in n.props)!;
@@ -164,6 +168,48 @@ it('opens listing details from a button that is separate from Whisper', async ()
   (toggle().props.onClick as () => void)();
   expect(toggle().props['aria-expanded']).toBe(true);
   expect(view.text()).toContain('+30% to Fire Resistance');
+});
+
+it('searches automatically once per captured item, not each time the overlay opens', async () => {
+  setPluginConfig('price-check', { autoSearchOnCapture: true });
+  api.searchTrade2.mockResolvedValue({ listings: [], total: 0 });
+  const open = async () => {
+    const view = mount(<PriceCheckPanel compactOverlay />);
+    await view.settle();
+    view.unmount();
+  };
+  store.setState({ parsedItemResult: first });
+  await open();
+  expect(api.searchTrade2).not.toHaveBeenCalled();
+  capture(second);
+  await open();
+  await open();
+  expect(api.searchTrade2).toHaveBeenCalledTimes(1);
+});
+
+it('drops the listings of the previous league and keeps the chosen filters', async () => {
+  setPluginConfig('price-check', { autoSearchOnCapture: true });
+  api.searchTrade2.mockResolvedValue({ listings: [listing], total: 1 });
+  capture(first);
+  const view = mount(<PriceCheckPanel compactOverlay />);
+  await view.settle();
+  expect(view.text()).toContain('7 exalted');
+  const checked = () =>
+    view.all().filter((n) => n.type === 'input' && n.props.type === 'checkbox').map((n) => n.props.checked);
+  const box = view.all().find((n) => n.type === 'input' && n.props.type === 'checkbox')!;
+  (box.props.onChange as (e: unknown) => void)({ target: { checked: !box.props.checked } });
+  const chosen = checked();
+  expect(chosen[0]).toBe(!box.props.checked);
+
+  const links = { tradeSearchUrl: 'hardcore' };
+  api.updateSettings.mockImplementation(async (patch: Partial<AppSettings>) => ({ ...settings(), ...patch }));
+  api.parseItemText.mockResolvedValue({ item: { ...(first as { item: object }).item }, links, matchedStatIds: {} });
+  await store.getState().updateSettings({ league: 'Hardcore' });
+  await view.settle();
+  expect(view.text()).not.toContain('7 exalted');
+  expect(checked()).toEqual(chosen);
+  expect(api.searchTrade2).toHaveBeenCalledTimes(1);
+  expect(store.getState().parsedItemResult).toMatchObject({ links });
 });
 
 // ---- Regex presets ----

@@ -18,6 +18,7 @@ import {
   type EconomySnapshot,
   type OverlayPanelId,
   type PanelLayoutConfig,
+  type ParsedItem,
   type PluginRuntimeSnapshot,
   type PobBuildDocument,
   type PobCalculationSummary,
@@ -228,6 +229,8 @@ export interface ToolkitState {
   characterLevel: CharacterLevelState | null;
   /** Most recently captured or pasted item with its estimate and links. */
   parsedItemResult: ParsedItemResponse | null;
+  /** Item the Price Check hotkey just captured, until its Trade2 search has finished. */
+  autoSearchItem: ParsedItem | null;
   /** Path of Building (PoE 2) runtime and auto-updater status. */
   pobRuntimeStatus: PobRuntimeStatus;
   /** Metadata list of saved Path of Building (PoE 2) builds. */
@@ -446,6 +449,19 @@ async function resyncPobBuild(seq: number, buildId: string | undefined): Promise
   }
 }
 
+/** Rebuilds the links and prices of the item on screen for the current league. */
+async function refreshItemForLeague(): Promise<void> {
+  const item = useToolkitStore.getState().parsedItemResult?.item;
+  if (!item) return;
+  const fresh = await window.poetoolkit.parseItemText(item.rawText).catch(() => null);
+  if (!fresh?.item) return;
+  const { instantPrice, estimate, links } = fresh;
+  // Keep the item object: the price check resets the user's filters when it changes.
+  useToolkitStore.setState(({ parsedItemResult: shown }) =>
+    shown?.item === item ? { parsedItemResult: { ...shown, instantPrice, estimate, links } } : {},
+  );
+}
+
 // StrictMode can call initialize again before the first IPC response arrives.
 function shareStartup(start: () => Promise<void>): () => Promise<void> {
   let pending: Promise<void> | undefined;
@@ -546,6 +562,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   currentZone: null,
   characterLevel: null,
   parsedItemResult: null,
+  autoSearchItem: null,
   pobRuntimeStatus: { ...INITIAL_POB_RUNTIME_STATUS },
   pobBuilds: [],
   pobActiveBuild: null,
@@ -701,6 +718,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
         settings: payload.settings,
         economy: payload.economy ?? state.economy,
       }));
+      void refreshItemForLeague();
       void get().refreshDbStats();
     });
 
@@ -758,7 +776,9 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
             activeTab: ev.activeModule!,
             fullViewportOverlayPluginId: null,
             anchorPoint: ev.anchorPoint ?? null,
-            ...(ev.capturedItem?.item ? { parsedItemResult: ev.capturedItem } : {}),
+            ...(ev.capturedItem?.item
+              ? { parsedItemResult: ev.capturedItem, autoSearchItem: ev.capturedItem.item }
+              : {}),
             regexDraft: nextDraft,
           };
         });
@@ -911,6 +931,8 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   updateSettings: async (patch) => {
     const updated = await window.poetoolkit.updateSettings(patch);
     set({ settings: updated });
+    // The links change now; the prices follow with event:leagueSync, once they are downloaded.
+    if (patch.league) void refreshItemForLeague();
   },
 
   updatePanelLayout: async (panelId, patch) => {

@@ -96,6 +96,22 @@ it('shows the sample item only while nothing was captured, and survives its fail
   expect(store.getState()).toMatchObject({ initialized: true, parsedItemResult: null });
 });
 
+it('rebuilds the links of a captured item after a league sync', async () => {
+  const { api, emit } = bridge();
+  await store.getState().initialize();
+  const item = { rawText: 'item text' };
+  emit('onHotkeyTriggered', {
+    action: 'priceCheck', activeModule: 'price-check', capturedItem: { item, matchedStatIds: {}, links: 'old' },
+  });
+  expect(store.getState().autoSearchItem).toBe(item);
+  api.parseItemText.mockResolvedValueOnce({ item: { ...item }, matchedStatIds: {}, links: 'new' } as never);
+  const { leagueDetection, settings } = store.getState();
+  emit('onLeagueSync', { availableLeagues: [], leagueDetection, settings: { ...settings, league: 'Hardcore' } });
+  await vi.waitFor(() => expect(store.getState().parsedItemResult?.links).toBe('new'));
+  expect(store.getState().parsedItemResult?.item).toBe(item);
+  expect(api.parseItemText).toHaveBeenLastCalledWith('item text');
+});
+
 it('preserves the stash search on repeated reports of the same zone', async () => {
   const { zone } = bridge();
   await store.getState().initialize();
