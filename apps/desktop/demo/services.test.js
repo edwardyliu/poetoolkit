@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import * as core from '@poetoolkit/core';
-import { inventory, summary, prices, importBuild, exportBuild } from './services';
+import { useToolkitStore as store } from '../src/renderer/src/store/useToolkitStore';
+import { inventory, summary, prices, importBuild, exportBuild, leagueSync, demoAccount } from './services';
 import route from '../../../examples/routes/navigator.json';
 
 function setup(candidate = route) {
@@ -15,7 +16,21 @@ function setup(candidate = route) {
   return { data, run, edit, install };
 }
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe('offline demo', () => {
+  it('answers league and account detection in the shape the store expects', async () => {
+    vi.stubGlobal('window', { poetoolkit: {
+      detectLeague: async () => leagueSync(store.getState()), detectStashAccount: async () => demoAccount,
+    } });
+    const { settings, availableLeagues } = store.getState();
+    await store.getState().detectLeagueNow();
+    expect(store.getState()).toMatchObject({ settings, availableLeagues });
+    expect(store.getState().toast.message).toContain(settings.league);
+    await store.getState().detectStashAccount();
+    expect(store.getState().toast.message).toContain('Detected account: Demo');
+  });
+
   it('requires consent and preserves progress across updates and rollback', async () => {
     const { data, edit, install } = setup({ ...route, version: '1.1.0' });
     const cards = () => core.routeCards(data.entries, 'Clearfell');

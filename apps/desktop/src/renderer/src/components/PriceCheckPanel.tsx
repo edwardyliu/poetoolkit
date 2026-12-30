@@ -34,6 +34,8 @@ interface PriceCheckPanelProps {
   compactOverlay?: boolean;
 }
 
+const NO_MATCHES = 'No listings match. Clear some modifiers or lower the minimums.';
+
 /** Names the ticked mods the search left out because the trade site has no matching stat. */
 function UnappliedModsNotice({
   item,
@@ -393,7 +395,8 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
           mod.origin === 'explicit' &&
           item.rarity === 'Rare' &&
           (mod.tier !== undefined ? mod.tier <= 3 : false),
-        min: firstVal !== undefined ? Math.floor(firstVal * 0.85) : undefined,
+        // 15% below the item's own roll, on the lower side for negative rolls too.
+        min: firstVal !== undefined ? Math.floor(firstVal * (firstVal < 0 ? 1.15 : 0.85)) : undefined,
         tradeStatId: matchedStatIds?.[mod.id],
       };
     }
@@ -727,6 +730,8 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
                       />
                     ))}
                   </>
+                ) : tradeResult ? (
+                  <div className="py-2 text-center text-[11px] text-zinc-500">{NO_MATCHES}</div>
                 ) : (
                   <div className="py-2 text-center text-[11px] text-zinc-500">
                     Click <strong className="text-zinc-300">Live</strong> to fetch comparable listings &amp; full Prefix/Suffix breakdowns.
@@ -1038,6 +1043,7 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
                 ) : (
                   <div className="flex h-full items-center justify-center text-center text-xs text-zinc-500">
                     {tradeResult?.error ||
+                      (tradeResult && !tradeResult.requiresBrowserAuth && NO_MATCHES) ||
                       (desktopOnly.disabled ? 'Search simulated listings.' : 'Click Search Live to fetch comparable items, full Prefix/Suffix rolls, and a trimmed sell-price estimate.')}
                   </div>
                 )}

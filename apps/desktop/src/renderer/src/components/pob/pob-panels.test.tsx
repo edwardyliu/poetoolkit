@@ -238,6 +238,50 @@ it('saves level and ascendancy once, on commit', () => {
   expect(api.pobUpdatePassives).toHaveBeenLastCalledWith({ buildId: 'a', ascendancyName: 'Deadeye' });
 });
 
+it('saves notes once, also when the panel closes while the user is typing', () => {
+  show(blank);
+  api.pobSaveBuild.mockReturnValue(new Promise(() => {}));
+  const open = () => {
+    const view = mount(<PobPanel />);
+    view.click('Snapshots & Notes');
+    return view;
+  };
+  const view = open();
+  view.change('Build notes', { value: 'one' });
+  expect(api.pobSaveBuild).not.toHaveBeenCalled();
+  view.blur('Build notes');
+  view.unmount();
+  expect(api.pobSaveBuild.mock.calls.map(([doc]) => doc.notes)).toEqual(['one']);
+
+  const again = open();
+  again.change('Build notes', { value: 'two' });
+  again.unmount();
+  expect(api.pobSaveBuild.mock.calls.map(([doc]) => doc.notes)).toEqual(['one', 'two']);
+  expect(api.pobSaveBuild).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'a' }), { recalculate: false });
+});
+
+it.each([
+  ['saves typed notes to their own build when another becomes active', { doc: { ...blank, level: 51 } }, 1],
+  ['drops typed notes when their build was deleted', null, 0],
+])('%s', async (_title, stored, saves) => {
+  show(blank);
+  api.pobGetBuild.mockResolvedValue(stored);
+  api.pobSaveBuild.mockReturnValue(new Promise(() => {}));
+  const view = mount(<PobPanel />);
+  view.click('Snapshots & Notes');
+  view.change('Build notes', { value: 'for A' });
+  show({ ...blank, id: 'b', notes: 'B notes' });
+  await view.settle();
+  expect(view.get('Build notes').props.value).toBe('B notes');
+  view.blur('Build notes');
+  view.unmount();
+  await view.settle();
+  expect(api.pobGetBuild).toHaveBeenCalledExactlyOnceWith('a');
+  expect(api.pobSaveBuild).toHaveBeenCalledTimes(saves);
+  if (saves) expect(api.pobSaveBuild.mock.calls[0][0]).toMatchObject({ id: 'a', level: 51, notes: 'for A' });
+  expect(store.getState().pobActiveBuild).toMatchObject({ id: 'b', notes: 'B notes' });
+});
+
 it('keeps pasted item text and the new build form when the action fails', async () => {
   show(blank);
   api.pobEquipItem.mockRejectedValue(new Error('Not an item'));

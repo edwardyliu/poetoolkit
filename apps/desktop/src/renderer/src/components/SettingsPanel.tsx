@@ -560,9 +560,9 @@ export function SettingsPanel() {
                       <input
                         aria-label="Overlay opacity"
                         type="range"
-                        min={0.55}
+                        min={0.45}
                         max={1}
-                        step={0.02}
+                        step={0.01}
                         value={settings.overlayOpacity}
                         onChange={(e) =>
                           void updateSettings({ overlayOpacity: Number(e.target.value) })

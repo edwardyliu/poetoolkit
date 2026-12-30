@@ -115,6 +115,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Switching league twice in quick succession no longer leaves the prices of the league you switched away from.
 - Regex search: **Any Shield / Buckler** no longer highlights every item with Energy Shield, and **Any Body Armour** no longer highlights Armour modifiers on other items. Presets saved earlier keep their old expression until saved again.
 - Price check: open affix slots are counted correctly for Rare jewels, and corrupted or mirrored items show none.
+- Price check: a search that finds nothing says so, instead of looking as if it never ran.
+- Price check: the suggested minimum for a negative modifier no longer leaves out the item's own roll.
+- PoB panel: build notes are saved when a hotkey opens another panel while you are typing.
+- Passive tree: releasing a mouse press that began outside the tree no longer allocates or refunds passives.
+- Settings: the overlay opacity slider reaches 100% and the 94% default, and goes down to 45%.
+- Align Rail: stash rows can be marked Public with the keyboard (arrow keys to move, Space to toggle).
+- Offline demo: **Auto-Detect** for the league or account no longer breaks the page or asks you to sign in.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

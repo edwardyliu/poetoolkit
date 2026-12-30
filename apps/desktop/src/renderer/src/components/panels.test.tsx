@@ -6,6 +6,7 @@ import {
   parsePoE2Item,
   POE2_SAMPLE_ITEMS,
   type AppSettings,
+  type ParsedItem,
 } from '@poetoolkit/core';
 import { mount, unmountAll } from '../testing/mount.js';
 import { useToolkitStore as store } from '../store/useToolkitStore.js';
@@ -14,6 +15,7 @@ import { ItemLookupPanel } from './ItemLookupPanel.js';
 import { PriceCheckPanel } from './PriceCheckPanel.js';
 import { RegexBuilderPanel } from './RegexBuilderPanel.js';
 import { SettingsPanel } from './SettingsPanel.js';
+import { StashRailCalibrator } from './StashRailOverlay.js';
 import { TownVendorPresetBar } from './TownVendorPresetBar.js';
 
 vi.mock('react', async (importOriginal) => ({
@@ -95,6 +97,16 @@ it('resets a cleared update repository and restores a rejected one', async () =>
   await view.settle();
   expect(view.get('Update repository').props.value).toBe(defaultRepo);
   expect(toast()).toContain('Could not save the repository');
+});
+
+it('can set the overlay opacity to its lowest value, its default and 100%', () => {
+  const { min, max, step } = mount(<SettingsPanel />).get('Overlay opacity').props as Record<string, number>;
+  for (const value of [0.45, settings().overlayOpacity, 1]) {
+    const steps = (value - min) / step;
+    expect(value).toBeGreaterThanOrEqual(min);
+    expect(value).toBeLessThanOrEqual(max);
+    expect(steps).toBeCloseTo(Math.round(steps));
+  }
 });
 
 it('lists every permission a plugin declares', () => {
@@ -224,6 +236,61 @@ it('drops the listings of the previous league and keeps the chosen filters', asy
   expect(checked()).toEqual(chosen);
   expect(api.searchTrade2).toHaveBeenCalledTimes(1);
   expect(store.getState().parsedItemResult).toMatchObject({ links });
+});
+
+it.each([
+  [true, {}, 'No listings match'],
+  [false, {}, 'No listings match'],
+  [true, { error: 'HTTP 500' }, 'HTTP 500'],
+  [false, { error: 'HTTP 500' }, 'HTTP 500'],
+  [true, { requiresBrowserAuth: true }, 'Sign in once'],
+  [false, { requiresBrowserAuth: true }, 'Login Required'],
+])('explains a search without listings (compact: %s, %o)', async (compactOverlay, result, message) => {
+  api.searchTrade2.mockResolvedValue({ listings: [], total: 0, ...result });
+  store.setState({ parsedItemResult: first });
+  const view = mount(<PriceCheckPanel compactOverlay={compactOverlay} />);
+  expect(view.text()).not.toContain(message);
+  const search = view.all().find((n) => n.type === 'button' && /Search|Live/.test(String(n.children)))!;
+  (search.props.onClick as () => void)();
+  await view.settle();
+  expect(view.text()).toContain(message);
+  expect(view.text().includes('No listings match')).toBe(message === 'No listings match');
+});
+
+it.each([[-15, -18], [-10, -12], [40, 34]])('includes a roll of %i in its default minimum', (value, min) => {
+  const item = { ...(first as { item: ParsedItem }).item };
+  item.mods = [{ ...item.mods[0], displayText: 'Roll', values: [{ value }] }];
+  store.setState({ parsedItemResult: { item } as never });
+  expect(mount(<PriceCheckPanel />).get('Minimum for Roll').props.value).toBe(min);
+});
+
+// ---- Stash rail ----
+
+it('marks stash rows Public with the keyboard, using one tab stop', async () => {
+  api.updateStashSearchConfig.mockResolvedValue(settings());
+  const view = mount(<StashRailCalibrator />);
+  const rows = () => view.all().filter((n) => n.props.role === 'checkbox');
+  const tabStops = () => rows().flatMap((n, i) => (n.props.tabIndex === 0 ? [i] : []));
+  const press = (row: number, key: string) => {
+    const preventDefault = vi.fn();
+    const children = rows().map((n) => ({ focus: n.props.onFocus }));
+    (rows()[row].props.onKeyDown as (e: unknown) => void)({
+      key, preventDefault, currentTarget: { parentElement: { children } },
+    });
+    return preventDefault.mock.calls.length > 0;
+  };
+  expect(tabStops()).toEqual([0]);
+  expect(press(0, 'ArrowUp')).toBe(true);
+  expect(press(0, 'ArrowDown')).toBe(true);
+  expect(tabStops()).toEqual([1]);
+  expect(press(1, 'Tab')).toBe(false);
+  expect(press(1, ' ')).toBe(true);
+  press(2, ' ');
+  press(2, ' ');
+  expect(rows().slice(0, 3).map((n) => n.props['aria-checked'])).toEqual([false, true, false]);
+  view.click('Save Alignment');
+  expect(api.updateStashSearchConfig.mock.calls[0][0].publicRowIndices).toEqual([1]);
+  await view.settle();
 });
 
 // ---- Regex presets ----
