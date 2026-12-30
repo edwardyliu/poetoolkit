@@ -2,6 +2,7 @@ import { POETOOLKIT_USER_AGENT } from '../version.js';
 import type { ParsedItem, ParsedMod } from '../types/item.js';
 import type { FetchLike, FetchResponseLike } from './poe-ninja.js';
 import { GggDynamicRateLimiter, type RateLimitSnapshot } from './rate-limiter.js';
+import { setExpiring } from '../ttl-map.js';
 import { buildTrade2BrowserUrl } from './urls.js';
 
 /** One stat from GGG's `/api/trade2/data/stats` dictionary. */
@@ -831,7 +832,7 @@ export class Trade2Client {
           fromCache: false,
           unappliedModIds,
         };
-        this.searchCache.set(cacheKey, { expiresAt: now + 90_000, result: emptyResult });
+        setExpiring(this.searchCache, cacheKey, { expiresAt: now + 90_000, result: emptyResult });
         return emptyResult;
       }
 
@@ -956,7 +957,7 @@ export class Trade2Client {
         unappliedModIds,
       };
 
-      this.searchCache.set(cacheKey, { expiresAt: now + 90_000, result: finalResult });
+      setExpiring(this.searchCache, cacheKey, { expiresAt: now + 90_000, result: finalResult });
       return finalResult;
     } catch (err) {
       return {
