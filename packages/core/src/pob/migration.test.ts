@@ -333,6 +333,17 @@ describe('buildPobMigrationPlan', () => {
     expect(fromProgress.readiness.ascendancyChange).toBe(false);
     expect(fromProgress.phases[0].steps[0].badge).toBe('Ready');
 
+    // Ticked steps are stored under the plan key, so levelling up must not change it.
+    const nextLevel = buildPobMigrationPlan({
+      targetBuild: target,
+      currentLevelOverride: 71,
+      currentAscendancyOverride: 'Infernalist',
+      treeGraph: MOCK_GRAPH,
+    });
+    expect(nextLevel.planKey).toBe(fromProgress.planKey);
+    // This mode has no stage to queue nodes on, so the text must not point at the button.
+    expect(JSON.stringify(fromProgress)).not.toMatch(/Passive HUD|Queue Nodes/);
+
     const mismatchSource = createBlankPobBuild({
       id: 'src-warrior',
       name: 'Slam Titan',
@@ -345,6 +356,7 @@ describe('buildPobMigrationPlan', () => {
       targetSummary: makeSummary({ unmetRequirements: ['Needs +20 Int'] }),
     });
     expect(mismatch.readiness.classMismatch).toBe(true);
+    expect(JSON.stringify(mismatch)).toContain('Queue Nodes to HUD');
     expect(mismatch.readiness.warnings.some((w) => /Class mismatch/i.test(w))).toBe(true);
     expect(mismatch.readiness.warnings.some((w) => /Needs \+20 Int/.test(w))).toBe(true);
   });

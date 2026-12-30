@@ -5,7 +5,7 @@ below are generated from those schemas at build time: types and constraints come
 schema, defaults from parsing an empty object, and descriptions from the TSDoc comment on each
 field. Changing a schema changes this page.
 
-Settings live in SQLite (`kv_state` → `app_settings`) with a `settings.json` mirror in the user
+Settings live in SQLite (`kv_state` → `app_settings`) with a `poetoolkit-settings.json` mirror in the user
 data folder. Every load and every update is parsed through the schema, so missing fields are
 filled with their defaults.
 

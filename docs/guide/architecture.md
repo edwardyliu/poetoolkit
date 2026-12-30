@@ -53,6 +53,8 @@ poetoolkit/
 │   │   ├── regex/         # 250-char search compiler, item/stat builder, vendor hubs
 │   │   ├── stash/         # Public stash indexer and Stash Rail row mapping
 │   │   ├── codex/         # Offline codex and poe2wiki.net client
+│   │   ├── pob/           # PoB build documents, share codes, passive tree, migration plans
+│   │   ├── addons/        # Community route validation, sessions, and replay
 │   │   ├── tos/           # GGG Terms of Service guardrails
 │   │   ├── logging/       # Structured, secret-redacting logger
 │   │   ├── updater/       # GitHub Releases checks and SHA-256 parsing
@@ -71,7 +73,8 @@ poetoolkit/
 │   │   ├── bootstrap.ts   # Startup order; builds the MainContext
 │   │   ├── context.ts     # MainContext: the explicit host context every module receives
 │   │   ├── ipc/           # handle-ipc.ts + one register…Handlers(ctx) per channel area
-│   │   ├── services/      # Economy, leagues, stash, account detection, startup tasks
+│   │   ├── pob/           # PoB Lua worker and engine, runtime updater, pobb.in client
+│   │   ├── services/      # Economy, leagues, stash, account detection, PoB, startup tasks
 │   │   ├── hotkeys.ts     # Manifest-derived hotkey registration and dispatch
 │   │   ├── tray.ts        # Tray icon; plugin entries generated from manifests
 │   │   ├── bridge-events.ts   # Overlay status and Client.txt events → renderer
@@ -88,7 +91,7 @@ poetoolkit/
 │       └── store/         # useToolkitStore (Zustand)
 ├── docs/                  # This site (Sphinx + MyST), tested examples, tsapi extension
 ├── scripts/               # icons, release packaging, smoke test, docs API extractor
-└── .github/workflows/     # ci.yml, release.yml, docs.yml
+└── .github/workflows/     # ci.yml, release.yml, docs.yml, pob-upstream-sync.yml
 ```
 
 ## The plugin model
@@ -155,7 +158,7 @@ Instead, `bootstrap.ts` builds one {js:obj}`MainContext` (the plugin registry, s
 
 | Module | Receives `ctx` to |
 | :--- | :--- |
-| `ipc/<area>.ts` | Register one channel area with `register<Area>Handlers(ctx)`, each handler through {js:obj}`HandleIpc` from {js:obj}`createHandleIpc`. Areas: `app`, `plugins`, `settings` (with `leagues:*`), `storage`, `updater`, `system` (with `actions:*`), `overlay`, `market`, `regex`, `stash`, `codex` (with `wiki:*`). |
+| `ipc/<area>.ts` | Register one channel area with `register<Area>Handlers(ctx)`, each handler through {js:obj}`HandleIpc` from {js:obj}`createHandleIpc`. Areas: `app`, `plugins`, `settings` (with `leagues:*`), `storage`, `updater`, `system` (with `actions:*`), `overlay`, `market`, `regex`, `stash`, `codex` (with `wiki:*`), `pob`, `addons`. |
 | `services/*.ts` | Share economy, league, stash, and account logic between IPC handlers, hotkeys, and startup tasks. |
 | `hotkeys.ts` | Register hotkeys with {js:obj}`resolveHotkeyBindings` and dispatch actions. |
 | `tray.ts` | Build the tray menu: host entries plus one entry per hotkey-owning plugin, labelled `manifest.trayLabel`. |
@@ -178,7 +181,8 @@ Main-process modules are unit-tested with the fakes in `main/testing/`.
    Content-Security-Policy header hook.
 2. {js:obj}`createNativeOSBridge` for the current OS.
 3. Open {js:obj}`LocalSqliteStore` (`<userData>/poetoolkit.sqlite`, WAL), prune expired API
-   cache rows, and load settings (SQLite `kv_state` with a `settings.json` mirror).
+   cache rows, and load settings (SQLite `kv_state` with a
+   `poetoolkit-settings.json` mirror).
 4. {js:obj}`createDefaultPluginRegistry`, then {js:obj}`PluginRegistry.initializeAll` with
    `settings.plugins` (after the one-time `settings-migrations.ts`); persist
    the result with {js:obj}`PluginRegistry.exportPersistedStates` and forward every
@@ -257,9 +261,12 @@ Everything lives in `<userData>/poetoolkit.sqlite`, managed by {js:obj}`LocalSql
 
 | Table | Contents | Lifetime |
 | :--- | :--- | :--- |
-| `kv_state` | `app_settings` (including `plugins`), UI drafts, plugin state keys (`plugin:<id>:...`) | Permanent; settings mirrored to `settings.json` |
+| `kv_state` | `app_settings` (including `plugins`), UI drafts, plugin state keys (`plugin:<id>:...`) | Permanent; settings mirrored to `poetoolkit-settings.json` |
 | `api_cache` | poe.ninja, Trade2 static data, leagues, wiki, updater checks | TTL per namespace (15 min to 24 h) |
 | `stash_sync_meta` + `stash_items` | Indexed public stash per account and league | 10 min freshness for background sync |
+| `pob_builds` | Saved Path of Building builds and which one is active | Until deleted |
+| `pob_build_snapshots` | Saved snapshots of each build | Until deleted, or with their build |
+| `pob_runtime_versions` | Installed PoB runtime versions, hashes, and the active one | Until pruned |
 
 ## Build, release, and docs pipelines
 
