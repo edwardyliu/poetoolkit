@@ -6,7 +6,13 @@
  *
  * @module
  */
-import { parseAdvancedModHeader, parseRequiresLine, splitItemLines, type AdvancedModHeader } from '../item-parser/lines.js';
+import {
+  parseAdvancedModHeader,
+  parseRequiresLine,
+  QUALITY_LINE_RE,
+  splitItemLines,
+  type AdvancedModHeader,
+} from '../item-parser/lines.js';
 import { parsePoE2Item } from '../item-parser/parser.js';
 import type { ParsedItem } from '../types/item.js';
 import type { PobBuildDocument, PobBuildItem } from './types.js';
@@ -418,7 +424,7 @@ export function parsePobItemDetails(
         headerEnded = true;
         continue;
       }
-      if (rawLine.startsWith('Quality:')) {
+      if (QUALITY_LINE_RE.test(rawLine)) {
         const m = rawLine.match(/\d+/);
         if (m) quality = Number(m[0]);
         headerEnded = true;

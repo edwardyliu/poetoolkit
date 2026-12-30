@@ -56,6 +56,11 @@ export interface ParsedMod {
   affixName?: string;
   /** Affix tier from the advanced copy (1 is best). */
   tier?: number;
+  /**
+   * Number shared by the lines of one affix, from the advanced copy: a hybrid modifier has several
+   * lines. Unset for a standard copy, which does not say which lines belong together.
+   */
+  affixGroup?: number;
   /** Mod tags from the advanced copy, for example `physical`, `attack`. */
   tags: string[];
   /** Numeric rolls in reading order. */

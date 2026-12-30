@@ -674,4 +674,16 @@ describe('PoE 2 native in-game Build Planner (.build) codec', () => {
     expect(importHelmets(undefined, [1, 100]).equipped).toBe(1);
     expect(importHelmets([60, 100]).warnings).toEqual([]);
   });
+
+  it('leaves catalyst quality out of the exported item text', () => {
+    const markup = formatItemAdditionalTextMarkup({
+      id: 1,
+      name: 'Doom Loop',
+      baseType: 'Gold Ring',
+      rarity: 'Rare',
+      rawText: 'Rarity: Rare\nDoom Loop\nGold Ring\nQuality (Life Modifiers): +20%\nImplicits: 0\n+50 to maximum Life',
+    });
+    expect(markup).toContain('+50 to maximum Life');
+    expect(markup).not.toContain('Life Modifiers');
+  });
 });

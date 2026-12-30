@@ -367,6 +367,7 @@ const ITEM_METADATA_PREFIXES = [
   'unique id:',
   'item level:',
   'quality:',
+  'quality (',
   'sockets:',
   'levelreq:',
   'implicits:',
