@@ -232,3 +232,33 @@ it('keeps the build on screen when another one is created without activating it'
   pobCreateBuild.mockRejectedValue(new Error('disk full'));
   expect(await store.getState().pobCreateBuild()).toBe(false);
 });
+
+it('shows the build chosen last when an earlier choice answers late', async () => {
+  const slow = deferred();
+  const reply = (id: string) => ({ doc: { ...build, id }, summary: null, builds: [{ id }] });
+  vi.stubGlobal('window', {
+    poetoolkit: {
+      pobSetActiveBuild: vi.fn((id: string) => (id === 'a' ? slow.promise : Promise.resolve(reply(id)))),
+      pobImportBuild: async () => reply('imported'),
+      pobCloneBuild: async () => reply('clone'),
+      pobCreateBuild: async () => reply('new'),
+      pobDeleteBuild: async () => ({ builds: [{ id: 'left' }], activeBuild: { ...build, id: 'left' }, activeSummary: null }),
+    },
+  });
+  const { pobSelectBuild, pobImportBuild, pobCloneBuild, pobCreateBuild, pobDeleteBuild } = store.getState();
+  const late = [];
+  for (const [id, act] of [
+    ['b', () => pobSelectBuild('b')],
+    ['imported', () => pobImportBuild({ mode: 'xml', input: '<x/>' })],
+    ['clone', () => pobCloneBuild('b')],
+    ['new', () => pobCreateBuild()],
+    ['left', () => pobDeleteBuild('b')],
+  ] as const) {
+    late.push([id, pobSelectBuild('a'), await act()] as const);
+    expect(store.getState().pobActiveBuild?.id).toBe(id);
+  }
+  slow.resolve(reply('a'));
+  await Promise.all(late.map(([, pending]) => pending));
+  expect(store.getState().pobActiveBuild?.id).toBe('left');
+  expect(store.getState().pobBuilds).toEqual([{ id: 'left' }]);
+});

@@ -421,6 +421,16 @@ function applyPobEdit(state: ToolkitState, res: PobBuildMutationResult, seq: num
   };
 }
 
+/** Monotonic counter of requests that change which build is shown; only the newest may show its result. */
+let pobSwitchSeq = 0;
+
+/** Shows the build a switch request returned, unless a newer request has been made since. */
+function applyPobSwitch(res: PobBuildMutationResult, seq: number): Partial<ToolkitState> {
+  return seq === pobSwitchSeq
+    ? { pobActiveBuild: res.doc, pobActiveSummary: res.summary, pobBuilds: res.builds }
+    : {};
+}
+
 /** After a failed edit, reloads the build from Main if it is still the one on screen. */
 async function resyncPobBuild(seq: number, buildId: string | undefined): Promise<void> {
   const active = await window.poetoolkit.pobGetActiveBuild().catch(() => null);
@@ -1165,13 +1175,12 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   },
 
   pobCreateBuild: async (params) => {
+    const activates = params?.activate !== false;
+    const seq = activates ? ++pobSwitchSeq : pobSwitchSeq;
     set({ pobBusy: true });
     try {
       const res = await window.poetoolkit.pobCreateBuild(params);
-      set({
-        pobBuilds: res.builds,
-        ...(params?.activate !== false ? { pobActiveBuild: res.doc, pobActiveSummary: res.summary } : {}),
-      });
+      set(activates ? applyPobSwitch(res, seq) : { pobBuilds: res.builds });
       get().showToast(`Created build "${res.doc.name}"`, 'success');
       return true;
     } catch (err) {
@@ -1206,14 +1215,11 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   },
 
   pobSelectBuild: async (id) => {
+    const seq = ++pobSwitchSeq;
     set({ pobBusy: true });
     try {
       const res = await window.poetoolkit.pobSetActiveBuild(id);
-      set({
-        pobActiveBuild: res.doc,
-        pobActiveSummary: res.summary,
-        pobBuilds: res.builds,
-      });
+      set(applyPobSwitch(res, seq));
     } catch (err) {
       get().showToast(err instanceof Error ? err.message : 'Failed to switch active build.', 'warn');
     } finally {
@@ -1222,14 +1228,11 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   },
 
   pobCloneBuild: async (id, newName) => {
+    const seq = ++pobSwitchSeq;
     set({ pobBusy: true });
     try {
       const res = await window.poetoolkit.pobCloneBuild(id, newName);
-      set({
-        pobActiveBuild: res.doc,
-        pobActiveSummary: res.summary,
-        pobBuilds: res.builds,
-      });
+      set(applyPobSwitch(res, seq));
       get().showToast(`Cloned build "${res.doc.name}"`, 'success');
     } catch (err) {
       get().showToast(err instanceof Error ? err.message : 'Failed to clone build.', 'warn');
@@ -1239,13 +1242,14 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   },
 
   pobDeleteBuild: async (id) => {
+    const seq = ++pobSwitchSeq;
     set({ pobBusy: true });
     try {
       const res = await window.poetoolkit.pobDeleteBuild(id);
       set({
-        pobBuilds: res.builds,
-        pobActiveBuild: res.activeBuild,
-        pobActiveSummary: res.activeSummary,
+        ...(seq === pobSwitchSeq
+          ? { pobBuilds: res.builds, pobActiveBuild: res.activeBuild, pobActiveSummary: res.activeSummary }
+          : {}),
         pobTreeCompareOverride: null,
       });
       const removedFiles = res.deletedPlannerFiles?.length ?? 0;
@@ -1263,14 +1267,11 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   },
 
   pobImportBuild: async (params) => {
+    const seq = ++pobSwitchSeq;
     set({ pobBusy: true });
     try {
       const res = await window.poetoolkit.pobImportBuild(params);
-      set({
-        pobActiveBuild: res.doc,
-        pobActiveSummary: res.summary,
-        pobBuilds: res.builds,
-      });
+      set(applyPobSwitch(res, seq));
       get().showToast(
         res.warnings?.length
           ? `Imported "${res.doc.name}" (${res.warnings[0]})`
@@ -1287,15 +1288,12 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   },
 
   pobImportBuildFile: async () => {
+    const seq = ++pobSwitchSeq;
     set({ pobBusy: true });
     try {
       const res = await window.poetoolkit.pobImportBuildFile();
       if (!res) return false;
-      set({
-        pobActiveBuild: res.doc,
-        pobActiveSummary: res.summary,
-        pobBuilds: res.builds,
-      });
+      set(applyPobSwitch(res, seq));
       get().showToast(
         res.warnings?.length
           ? `Imported "${res.doc.name}" (${res.warnings[0]})`
@@ -1312,15 +1310,12 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   },
 
   pobImportInGameBuildFile: async () => {
+    const seq = ++pobSwitchSeq;
     set({ pobBusy: true });
     try {
       const res = await window.poetoolkit.pobImportInGameBuildFile();
       if (!res) return false;
-      set({
-        pobActiveBuild: res.doc,
-        pobActiveSummary: res.summary,
-        pobBuilds: res.builds,
-      });
+      set(applyPobSwitch(res, seq));
       get().showToast(
         res.warnings?.length
           ? `Imported .build "${res.doc.name}" (${res.warnings[0]})`
