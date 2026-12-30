@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GggDynamicRateLimiter } from './rate-limiter.js';
-import { stripPoeMarkup, Trade2Client } from './trade2-client.js';
+import { getTradeMinDps, stripPoeMarkup, Trade2Client } from './trade2-client.js';
 import { Trade2PublicStashProvider } from '../stash/indexer.js';
 import { parsePoE2Item } from '../item-parser/parser.js';
 import { POE2_SAMPLE_ITEMS } from '../item-parser/samples.js';
@@ -298,6 +298,22 @@ describe('Trade2Client request queue', () => {
     timeouts[0].abort();
     expect(await stalled).toBe(0);
     expect((await queued)[0].id).toBe('Standard');
+  });
+
+  it('asks for 85% of the weapon DPS only together with the exact base type', async () => {
+    const bow = parsePoE2Item(POE2_SAMPLE_ITEMS[0].clipboardText)!;
+    const client = new Trade2Client(async () => respond(200, {}, { id: 'q', result: [], total: 5 }));
+    const dps = async (item: typeof bow, includeBaseType?: boolean) => {
+      const { queryPayload } = await client.search({ league: 'Standard', item, includeBaseType });
+      const { filters } = queryPayload.query as { filters?: Record<string, { filters: Record<string, unknown> }> };
+      return filters?.equipment_filters?.filters.dps;
+    };
+    const min = Math.floor(bow.weapon!.totalDps! * 0.85);
+    expect(getTradeMinDps(bow, true)).toBe(min);
+    expect(await dps(bow, true)).toEqual({ min });
+    expect(await dps(bow, false)).toBeUndefined();
+    expect(await dps(bow)).toBeUndefined();
+    expect(await dps({ ...bow, weapon: undefined }, true)).toBeUndefined();
   });
 
   it('reports enabled mod filters that have no Trade2 stat', async () => {
