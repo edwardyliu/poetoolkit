@@ -186,6 +186,23 @@ describe('PluginRegistry & Built-In Plugins', () => {
     await registry.disposeAll();
     expect(events).toContain('base:dispose');
 
+    // Disabling a plugin also stops indirect dependents, deepest first
+    const order: string[] = [];
+    const chain = new PluginRegistry();
+    for (const [id, dependencies] of [['aa', []], ['cc', ['aa', 'bb']], ['bb', ['aa']], ['dd', ['cc']]] as const) {
+      chain.register({
+        ...childPlugin,
+        manifest: { ...childPlugin.manifest, id, dependencies: [...dependencies] },
+        onDisable: () => {
+          order.push(id);
+        },
+      });
+    }
+    await chain.initializeAll();
+    await chain.setEnabled('aa', false);
+    expect(order).toEqual(['dd', 'cc', 'bb', 'aa']);
+    expect(chain.listSnapshots().some((snap) => snap.enabled)).toBe(false);
+
     // Circular dependency detection
     const cyclic = new PluginRegistry();
     cyclic.register({

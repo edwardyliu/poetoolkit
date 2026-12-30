@@ -16,7 +16,7 @@ export function routeCards(entries: Installation[], zone: string | null) {
         key: route.id + ':' + card.id,
         name: route.name,
         title: card.title,
-        position: progress.positions[card.id],
+        position: Object.hasOwn(progress.positions, card.id) ? progress.positions[card.id] : undefined,
         items,
       });
       if (cards.length === 3) return cards;
