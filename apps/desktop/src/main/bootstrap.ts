@@ -137,7 +137,13 @@ export async function bootstrap(resources: MainResources): Promise<void> {
     installPackagedContentSecurityPolicy();
   }
 
-  const nativeBridge = createNativeOSBridge();
+  let documentsDir: string | undefined;
+  try {
+    documentsDir = app.getPath('documents');
+  } catch {
+    // Electron throws when the OS reports no Documents folder; the bridge then uses its default.
+  }
+  const nativeBridge = createNativeOSBridge(undefined, { documentsDir });
   resources.nativeBridge = nativeBridge;
 
   // Initialize local SQLite database first so settings, stash, drafts, and API caches hydrate in <15ms
