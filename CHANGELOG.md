@@ -77,6 +77,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Importing an in-game `.build` file that lists several items for one slot equips the highest-level one.
 - Build sync and league detection find the game's folder when Windows Documents was moved, for example by OneDrive.
 - A chosen browser that fails to start is reported instead of causing an unexpected error.
+- Exporting a shared PoB build with an oversized item line to a `.build` file no longer freezes the app.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
