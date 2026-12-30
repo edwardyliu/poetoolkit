@@ -267,7 +267,13 @@ Item Level: 80`)!;
     expect(parsed.rarity).toBe('Unknown');
   });
 
-  it.each(['', '\n--------\nCorrupted', '\n--------\nCorrupted\n--------\nNote: ~price 1 divine'])(
+  it.each([
+    '',
+    '\n--------\nCorrupted',
+    '\n--------\nCorrupted\n--------\nNote: ~price 1 divine',
+    '\n--------\nTwice Corrupted',
+    '\n--------\nSanctified',
+  ])(
     'skips the flavour text of a Unique followed by %j',
     (footer) => {
       const item = parsePoE2Item(
@@ -276,6 +282,15 @@ Item Level: 80`)!;
       expect(item.mods.map((m) => m.displayText)).toEqual(['+50 to maximum Life']);
     },
   );
+
+  it('reads Twice Corrupted and Sanctified as a status, not as a modifier', () => {
+    const parse = (status: string) =>
+      parsePoE2Item(`Item Class: Rings\nRarity: Rare\nDoom Loop\nGold Ring\n--------\n+50 to maximum Life\n--------\n${status}`)!;
+    expect(parse('Twice Corrupted')).toMatchObject({ corrupted: true, sanctified: false, mods: [{ displayText: '+50 to maximum Life' }] });
+    expect(parse('Sanctified')).toMatchObject({ corrupted: false, sanctified: true, mods: [{ displayText: '+50 to maximum Life' }] });
+    expect(parse('Sanctified').mods).toHaveLength(1);
+    expect(parse('Twice Corrupted\nSanctified')).toMatchObject({ corrupted: true, sanctified: true });
+  });
 
   it('keeps the last modifier section of a corrupted Unique', () => {
     const item = parsePoE2Item(

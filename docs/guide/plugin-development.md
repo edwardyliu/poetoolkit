@@ -68,7 +68,7 @@ already provides:
 | Build or test a search expression | {js:obj}`compileItemSearchRegex`, {js:obj}`buildMinNumberRegex`, {js:obj}`testPoE2RegexMatch` | Respects the 250-character limit. |
 | Detect towns and hideouts | {js:obj}`isPoE2VendorHubZone` | Substring match on zone names. |
 | Place a floating panel | {js:obj}`computePanelRect` | Used by `FloatingOverlayCard`. |
-| Send text to the game | {js:obj}`validateSingleActionChatCommand` | Mandatory before any dispatch (GGG ToS). |
+| Send text to the game | {js:obj}`validateSingleActionChatCommand` | Mandatory for every chat command (GGG ToS). Search text must go through `sendSingleActionText` in `'search-paste'` mode, which has its own check. |
 | Log safely | {js:obj}`DebugLogger`, {js:obj}`sanitizeDebugMeta` | Redacts cookies, tokens, and `POESESSID`. |
 | Link out | {js:obj}`buildLinksForItem`, {js:obj}`buildPoe2WikiUrl` | Open with `window.poetoolkit.openExternalUrl`. |
 
@@ -104,7 +104,7 @@ The hooks are all optional and may be `async`:
 | :--- | :--- | :--- |
 | `onInit(ctx)` | Once at startup, in dependency order | Plugin goes to `error`, is not enabled |
 | `onEnable(ctx)` | Each time the plugin becomes enabled | Plugin stays disabled with status `error` |
-| `onDisable(ctx)` | Each time it is disabled, including cascades and shutdown | Plugin is disabled with status `error` |
+| `onDisable(ctx)` | Each time it is disabled, including cascades and shutdown | Plugin is disabled with status `error` (`disabled` at shutdown, where `onDispose` still runs) |
 | `onConfigChange(next, prev, ctx)` | After a validated config update or reset | New config is kept; `HOOK_FAILED` recorded |
 | `onDispose(ctx)` | Once at shutdown, after `onDisable` | Logged only |
 

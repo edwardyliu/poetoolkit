@@ -112,8 +112,10 @@ These are hard requirements. A change that breaks one will not be merged.
 
 - No memory reading, process-handle access, DLL injection, or packet inspection.
 - No pixel or OCR bots and no automated gameplay (flask, skill, or loot macros).
-- One user input causes at most one server action. Every text sent to the game passes
-  {js:obj}`validateSingleActionChatCommand`.
+- One user input causes at most one server action. Send text to the game only through
+  `sendSingleActionText`, which checks it first. Every chat command must pass
+  {js:obj}`validateSingleActionChatCommand`. Search text must use the `'search-paste'` mode, which
+  has its own check (a single line of limited length) and never sends a chat message.
 - Never bypass Cloudflare or CAPTCHA. When GGG needs a session, surface
   `requiresBrowserAuth` and open the visible login window (`openTradeLoginWindow`).
 

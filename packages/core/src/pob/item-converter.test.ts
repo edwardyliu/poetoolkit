@@ -45,6 +45,52 @@ Note: ~price 2 divine`;
     expect(normalized).toContain('Physical Damage: 82-154');
   });
 
+  it('drops flavour text from a copied Unique, and nothing from text that is already clean', () => {
+    const unique = (sections: string[]) =>
+      ['Item Class: Amulets\nRarity: Unique\nIgnis\nGold Amulet', 'Item Level: 80', ...sections].join('\n--------\n');
+    const flavour = "A man's soul rules\nfrom a cavern of bone.";
+    const mods = 'Cannot be Frozen';
+    const implicit = '+5 to Strength (implicit)';
+    for (const status of ['Corrupted', 'Twice Corrupted', 'Sanctified']) {
+      const { pobItemText } = prepareClipboardItemForPob(unique([implicit, mods, flavour, status]))!;
+      expect(pobItemText).toBe(unique([implicit, mods, status]));
+      // Equipping cleans the text again
+      expect(normalizeClipboardItemForPob(pobItemText)).toBe(pobItemText);
+      expect(parsePobItemDetails(pobItemText)).toMatchObject({
+        corrupted: status !== 'Sanctified',
+        uniqueMods: [{ text: mods }],
+      });
+      expect(parsePobItemDetails(pobItemText).uniqueMods).toHaveLength(1);
+    }
+    for (const pobText of [
+      'Rarity: UNIQUE\nIgnis\nGold Amulet\nCannot be Frozen',
+      'Rarity: UNIQUE\nIgnis\nGold Amulet\n--------\nImplicits: 0\n+5 to Strength\n--------\nCannot be Frozen',
+      'Rarity: RARE\nDoom Eye\nGold Amulet\n--------\n+5 to Strength\n--------\nCannot be Frozen',
+    ]) {
+      expect(normalizeClipboardItemForPob(pobText)).toBe(pobText);
+    }
+  });
+
+  it('keeps the modifiers of a unique charm however often its text is cleaned', () => {
+    const charm = (sections: string[]) =>
+      [
+        'Item Class: Charms\nRarity: Unique\nThe Fall of the Axe\nSilver Charm',
+        'Lasts 3 Seconds\nConsumes 20 of 40 Charges on use\nCurrently has 40 Charges',
+        'Item Level: 80',
+        ...sections,
+      ].join('\n--------\n');
+    const mods = 'Grants Onslaught during effect';
+    const flask = `Rarity: Unique\nFlask\n--------\nRecovers 920 Life Instantly\n--------\n${mods}`;
+    expect(normalizeClipboardItemForPob(flask)).toBe(flask);
+    const flavour = 'The first blow fells the giant.';
+    const usage = 'Used automatically when you are affected by a Slow. Can only hold charges while in belt.';
+    for (const rest of [[], [usage]]) {
+      const once = normalizeClipboardItemForPob(charm([mods, flavour, ...rest]));
+      expect(once).toBe(charm([mods, ...rest]));
+      expect(normalizeClipboardItemForPob(once)).toBe(once);
+    }
+  });
+
   it('infers candidate PoE 2 slots for gear and excludes non-equippable items', () => {
     expect(inferCandidatePobSlots({ itemClass: 'Bows', rarity: 'Rare' })).toEqual([
       'Weapon 1',

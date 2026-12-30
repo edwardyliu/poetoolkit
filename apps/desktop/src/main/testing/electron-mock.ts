@@ -10,6 +10,20 @@ import { vi } from 'vitest';
 /** Any IPC handler or listener. */
 export type AnyHandler = (...args: any[]) => unknown;
 
+/** Adds a listener that runs after those already added for the event. */
+function addListener(listeners: Map<string, AnyHandler>, event: string, listener: AnyHandler): void {
+  const earlier = listeners.get(event);
+  listeners.set(
+    event,
+    earlier
+      ? (...args) => {
+          earlier(...args);
+          listener(...args);
+        }
+      : listener,
+  );
+}
+
 function anyMock() {
   return vi.fn<(...args: any[]) => any>();
 }
@@ -125,7 +139,7 @@ export class BrowserWindow {
   /** Window listeners added with `on`. */
   listeners = new Map<string, AnyHandler>();
   /** Records a window listener. */
-  on = (event: string, listener: AnyHandler) => this.listeners.set(event, listener);
+  on = (event: string, listener: AnyHandler) => addListener(this.listeners, event, listener);
   /** Mocked `setTitle`. */
   setTitle = anyMock();
   /** Mocked `removeMenu`. */
@@ -137,7 +151,7 @@ export class BrowserWindow {
   /** Mocked `webContents`; `listeners` holds the handlers added with `on`. */
   webContents = {
     listeners: new Map<string, AnyHandler>(),
-    on: (event: string, listener: AnyHandler) => this.webContents.listeners.set(event, listener),
+    on: (event: string, listener: AnyHandler) => addListener(this.webContents.listeners, event, listener),
     setWindowOpenHandler: anyMock(),
     getURL: vi.fn(() => ''),
     executeJavaScript: anyMock(),

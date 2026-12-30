@@ -11,6 +11,7 @@ import { useToolkitStore } from '../../store/useToolkitStore.js';
 import { logUiAction } from '../../lib/debug-log.js';
 import { setHudMouseCapture } from '../../lib/hud-mouse-capture.js';
 import { cn } from '../../lib/utils.js';
+import { usePobTreeGraph } from './usePobTreeGraph.js';
 
 const CORNER_POSITION_CLASSES = {
   'bottom-left': 'bottom-4 left-4',
@@ -33,14 +34,10 @@ export function NextPassiveNodesHud() {
   const {
     plugins,
     pobActiveBuild,
-    pobTreeGraph,
-    pobTreeLoading,
-    pobTreeError,
     pobItemDelta,
     pobLevelUpPulse,
     nextPassivesHudHidden,
     characterLevel,
-    pobLoadTreeGraph,
     pobEditPassiveTree,
     clearPobLevelUpPulse,
     setPobTreeOverlayOpen,
@@ -65,20 +62,8 @@ export function NextPassiveNodesHud() {
 
   const hasPlanData = plannedNodes.length > 0 || (nextSpecNodes?.length ?? 0) > 0;
 
-  // Lazily load passive tree graph once when HUD wants to display planned nodes
-  useEffect(() => {
-    if (cfg.showNextPassivesHud && hasPlanData && !pobTreeGraph && !pobTreeLoading && !pobTreeError) {
-      void pobLoadTreeGraph(activeSpec?.treeVersion);
-    }
-  }, [
-    activeSpec?.treeVersion,
-    cfg.showNextPassivesHud,
-    hasPlanData,
-    pobLoadTreeGraph,
-    pobTreeError,
-    pobTreeGraph,
-    pobTreeLoading,
-  ]);
+  // Lazily load the passive tree graph when the HUD wants to display planned nodes
+  const { graph: pobTreeGraph } = usePobTreeGraph(activeSpec, cfg.showNextPassivesHud && hasPlanData);
 
   const graphIndex = useMemo(
     () => (pobTreeGraph ? buildTreeGraphIndex(pobTreeGraph, 420) : null),

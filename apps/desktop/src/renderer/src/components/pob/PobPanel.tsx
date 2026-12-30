@@ -39,6 +39,7 @@ import {
   type PobParsedItemDetails,
   type PobSkillGroup,
 } from '@poetoolkit/core';
+import { beginPobAction, endPobAction } from '../../store/pob-state.js';
 import { useToolkitStore } from '../../store/useToolkitStore.js';
 import { cn, errorMessage, getRarityStyles } from '../../lib/utils.js';
 import type { RendererPluginPanelProps } from '../../plugins/types.js';
@@ -47,6 +48,7 @@ import { PassiveTreeCanvas } from './PassiveTreeCanvas.js';
 import { PobItemStatsBody } from './PobItemStatsBody.js';
 import { PobMigrationGuide } from './PobMigrationGuide.js';
 import { formatPobNumber, toItemRarity } from './pob-format.js';
+import { usePobTreeGraph } from './usePobTreeGraph.js';
 
 type PobSubTab = 'gear' | 'tree' | 'skills' | 'migrate' | 'snapshots';
 
@@ -82,9 +84,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
     pobBuilds,
     pobActiveBuild,
     pobActiveSummary,
-    pobTreeGraph,
     pobTreeLoading,
-    pobTreeError,
     pobBusy,
     characterLevel,
     setPobTreeOverlayOpen,
@@ -144,12 +144,6 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
   }, [pobActiveBuild?.id, subTab]);
 
   useEffect(() => {
-    if ((subTab === 'tree' || subTab === 'migrate') && !pobTreeGraph && !pobTreeLoading && !pobTreeError) {
-      void pobLoadTreeGraph();
-    }
-  }, [pobLoadTreeGraph, pobTreeError, pobTreeGraph, pobTreeLoading, subTab]);
-
-  useEffect(() => {
     if (subTab !== 'snapshots' || !pobActiveBuild) return;
     let cancelled = false;
     void window.poetoolkit
@@ -165,6 +159,10 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
 
   const activeSpec =
     pobActiveBuild?.treeSpecs[pobActiveBuild.activeSpecIndex] ?? pobActiveBuild?.treeSpecs[0];
+  const { graph: pobTreeGraph, error: pobTreeError } = usePobTreeGraph(
+    activeSpec,
+    subTab === 'tree' || subTab === 'migrate',
+  );
   const activeItemSet = useMemo(() => {
     if (!pobActiveBuild) return null;
     return (
@@ -283,17 +281,20 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
   };
 
   const handleAddSkillGroup = async () => {
-    if (!newGemName.trim()) return;
-    await saveBuildEdit((doc) => {
+    const name = newGemName.trim();
+    if (!name) return;
+    // Cleared at once, so the next name can be typed during the save. A warning means it was saved.
+    setNewGemName('');
+    const saved = await saveBuildEdit((doc) => {
       const nextGroup: PobSkillGroup = {
-        label: newGemName.trim(),
+        label: name,
         slot: '',
         enabled: true,
         includeInFullDps: true,
         mainActiveSkill: 1,
         gems: [
           {
-            nameSpec: newGemName.trim(),
+            nameSpec: name,
             level: Math.min(20, Math.max(1, Math.ceil(doc.level / 4))),
             quality: 0,
             enabled: true,
@@ -307,7 +308,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
         mainSocketGroup: doc.skillGroups.length === 0 ? 1 : doc.mainSocketGroup,
       };
     });
-    setNewGemName('');
+    if (saved === null) setNewGemName((typed) => (typed.trim() ? typed : name));
   };
 
   const handleAddSupportGem = async (groupIdx: number, gemName: string) => {
@@ -369,7 +370,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
 
   const handleRestoreSnapshot = async (target: PobBuildSnapshotRecord) => {
     if (!pobActiveBuild) return;
-    useToolkitStore.setState({ pobBusy: true });
+    useToolkitStore.setState(beginPobAction);
     try {
       // Restoring replaces the build, so its current version is saved first. If that fails, stop.
       const backup = await window.poetoolkit.pobSaveSnapshot(
@@ -382,7 +383,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
     } catch (err) {
       showSnapshotError(err);
     } finally {
-      useToolkitStore.setState({ pobBusy: false });
+      useToolkitStore.setState(endPobAction);
     }
   };
 

@@ -309,6 +309,14 @@ describe('Stash Indexer & Cross-Tab Regex Evaluator', () => {
     expect(fromTabs.tabs).toEqual(['Uniq']);
     expect(fromTabs.items[0].name).toBe('Ingenuity');
 
+    const corrupted = parseImportedStashSnapshotJson(
+      JSON.stringify({ items: [{ tabName: 'Q1', name: 'A', baseType: 'Gold Ring', corrupted: true }] }),
+    );
+    expect(evaluateRegexAgainstStash('"!corrup"', corrupted.items, []).totalMatches).toBe(0);
+    expect(evaluateRegexAgainstStash('corrup', corrupted.items, []).totalMatches).toBe(1);
+    // A syntax error is reported even when an earlier term is valid
+    expect(evaluateRegexAgainstStash('ring "[["', corrupted.items, []).error).toContain('Invalid regular expression');
+
     const dump = { name: 'Dump', items: [{ typeLine: 'Gold Ring' }, { typeLine: 'Ruby Ring' }] };
     const sameName = parseImportedStashSnapshotJson(JSON.stringify({ tabs: [dump, dump] }));
     expect(new Set(sameName.items.map((item) => item.id)).size).toBe(4);

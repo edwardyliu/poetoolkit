@@ -22,7 +22,8 @@ export interface AffixValuationSummary {
 /**
  * Suggested sell price with its basis and confidence.
  *
- * `source` says what the estimate rests on: an instant poe.ninja price, outlier-trimmed Trade2
+ * `source` says what the estimate rests on: an instant price from the poe.ninja service (a bundled
+ * reference price with `low` confidence until live prices are loaded), outlier-trimmed Trade2
  * comparables, or (with no listings) an affix-quality heuristic.
  */
 export interface SellPriceEstimate {
@@ -174,8 +175,8 @@ export function analyzeItemAffixes(item: ParsedItem): AffixValuationSummary {
   const prefixCount = countAffixes('prefix');
   const suffixCount = countAffixes('suffix');
   const rareSlots = item.itemClass.toLowerCase() === 'jewels' ? 2 : 3;
-  // Corrupted and mirrored items can no longer be crafted
-  const locked = item.corrupted || item.mirrored;
+  // Corrupted, mirrored and sanctified items can no longer be crafted
+  const locked = item.corrupted || item.mirrored || item.sanctified;
   const maxSlots = locked ? 0 : item.rarity === 'Magic' ? 1 : item.rarity === 'Rare' ? rareSlots : 0;
 
   // Only claim known open slots if Ctrl+Alt+C affix types were parsed (or total explicits < max)
@@ -350,10 +351,12 @@ export function estimateItemSellPrice(options: {
         : normalizeCurrencyToExalted(instantPrice.primaryValue, instantPrice.primaryCurrency, economy) ?? 0);
     const totalEx = unitEx * stackMult;
     const fairStr = formatExaltedOrDivine(totalEx, divToEx);
+    const isLive = instantPrice.source === 'poe.ninja';
+    const outdatedNote = isLive ? '' : ' Live poe.ninja prices are not loaded, so it may be out of date.';
 
     return {
       source: 'poe.ninja',
-      confidence: instantPrice.source === 'poe.ninja' ? 'high' : 'low',
+      confidence: isLive ? 'high' : 'low',
       quickSellExalted: roundExalted(totalEx * 0.95),
       fairValueExalted: roundExalted(totalEx),
       highValueExalted: roundExalted(totalEx * 1.05),
@@ -364,8 +367,8 @@ export function estimateItemSellPrice(options: {
       recommendedLabel: `~${fairStr}`,
       reasoning:
         stackMult > 1
-          ? `Based on ${instantPrice.source} unit price (${displayNumber(instantPrice.primaryValue)} ${instantPrice.primaryCurrency}) × stack of ${stackMult}.`
-          : `Live ${instantPrice.source} market price for ${instantPrice.name}.`,
+          ? `Based on ${isLive ? 'poe.ninja' : 'bundled reference'} unit price (${displayNumber(instantPrice.primaryValue)} ${instantPrice.primaryCurrency}) × stack of ${stackMult}.${outdatedNote}`
+          : `${isLive ? 'Live poe.ninja market' : 'Bundled reference'} price for ${instantPrice.name}.${outdatedNote}`,
       affixSummary,
     };
   }
