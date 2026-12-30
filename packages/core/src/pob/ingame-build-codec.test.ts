@@ -648,4 +648,30 @@ describe('PoE 2 native in-game Build Planner (.build) codec', () => {
     );
     expect(unknownAsc.warnings.some((w) => w.includes('Unknown ascendancy ID'))).toBe(true);
   });
+
+  it('equips the highest-level item when a .build file lists several for one slot', () => {
+    const importHelmets = (...levels: Array<number | number[] | undefined>) => {
+      const { doc, warnings } = importInGameBuildJsonToPob(
+        JSON.stringify({
+          name: 'Stages',
+          inventory_slots: levels.map((level_interval, i) => ({
+            inventory_id: 'Helm1',
+            additional_text: `<white>{<b>{Helmet ${i + 1}}}`,
+            level_interval,
+          })),
+        }),
+        ctx,
+      );
+      expect(doc.items).toHaveLength(levels.length);
+      return { equipped: doc.itemSets[0].slots.Helmet, warnings };
+    };
+    const first = importHelmets([60, 100], [1, 20]);
+    expect(first.equipped).toBe(1);
+    expect(first.warnings.some((w) => w.includes('Helmet'))).toBe(true);
+    expect(importHelmets([1, 20], [60, 100]).equipped).toBe(2);
+    expect(importHelmets([1, 20], [1, 20]).equipped).toBe(2);
+    // No interval means every level.
+    expect(importHelmets(undefined, [1, 100]).equipped).toBe(1);
+    expect(importHelmets([60, 100]).warnings).toEqual([]);
+  });
 });

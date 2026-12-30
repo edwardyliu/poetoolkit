@@ -1320,6 +1320,8 @@ export function importInGameBuildJsonToPob(
 
   const items: PobBuildItem[] = [];
   const slotsMap: Record<string, number> = {};
+  const slotLevels = new Map<string, number>();
+  const contestedSlots = new Set<string>();
   const unknownSlots: string[] = [];
 
   for (const invSlot of source.inventory_slots ?? []) {
@@ -1338,7 +1340,21 @@ export function importInGameBuildJsonToPob(
 
     const itemId = items.length + 1;
     items.push({ id: itemId, ...builtItem });
-    slotsMap[pobSlot] = itemId;
+
+    // Without a level interval the item is meant for every level.
+    const slotLevel = extractIntervalBounds(invSlot.level_interval)?.[1] ?? Infinity;
+    const equippedLevel = slotLevels.get(pobSlot);
+    if (equippedLevel !== undefined) contestedSlots.add(pobSlot);
+    if (equippedLevel === undefined || slotLevel >= equippedLevel) {
+      slotsMap[pobSlot] = itemId;
+      slotLevels.set(pobSlot, slotLevel);
+    }
+  }
+
+  if (contestedSlots.size > 0) {
+    warnings.push(
+      `Several items are listed for ${[...contestedSlots].join(', ')}. The highest-level one is equipped; the others are in the item list.`,
+    );
   }
 
   if (unknownSlots.length > 0) {
