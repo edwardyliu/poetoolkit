@@ -208,4 +208,39 @@ Expert Greaves
     const midBoot = parsePoE2Item(`Item Class: Boots\nRarity: Rare\nSimple Boots\nGreaves\n--------\n{ Prefix Modifier "Life" (Tier: 4) — Life }\n+45 to maximum Life\n{ Suffix Modifier "Res" (Tier: 4) — Resistance }\n+22% to Fire Resistance`)!;
     expect(['B', 'C']).toContain(analyzeItemAffixes(midBoot).qualityGrade);
   });
+
+  it('counts a hybrid modifier with several lines as one affix', () => {
+    const item = parsePoE2Item(`Item Class: Body Armours
+Rarity: Rare
+Doom Shell
+Expert Plate
+--------
+{ Prefix Modifier "Hybrid" (Tier: 1) — Defences }
+40% increased Armour
++50 to maximum Life
+{ Suffix Modifier "of Fire" (Tier: 6) — Resistance }
++12% to Fire Resistance`)!;
+    const summary = analyzeItemAffixes(item);
+    expect(summary).toMatchObject({ prefixCount: 1, suffixCount: 1, openPrefixes: 2, highTierCount: 1, qualityGrade: 'B' });
+    // Both lines stay available as search filters
+    expect(summary.recommendedModIds).toEqual(['mod_2', 'mod_1']);
+  });
+
+  it('never prices a cheap item at zero', () => {
+    expect(formatExaltedOrDivine(0.03, 120)).toBe('0.03 Ex');
+    const item = parsePoE2Item('Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 1/40')!;
+    const instantPrice = {
+      id: 'transmute', name: 'Orb of Transmutation', category: 'Currency',
+      primaryValue: 0.03, primaryCurrency: 'exalted', exaltedValue: 0.03, source: 'poe.ninja',
+    } as const;
+    const estimates = [
+      estimateItemSellPrice({ item, economy, instantPrice }),
+      estimateItemSellPrice({ item, economy, listings: [makeListing(0.03, 'exalted')] }),
+      estimateItemSellPrice({ item, economy, listings: [makeListing(0.03, 'exalted'), makeListing(0.03, 'exalted')] }),
+    ];
+    for (const estimate of estimates) {
+      expect(estimate).toMatchObject({ recommendedLabel: '~0.03 Ex', fairValueExalted: 0.03, fairValueDivine: 0.00025 });
+      expect(estimate.quickSellExalted).toBeGreaterThan(0);
+    }
+  });
 });

@@ -3,7 +3,7 @@
  *
  * @module
  */
-import type { ParsedItem } from '../types/item.js';
+import type { AffixType, ParsedItem, ParsedMod } from '../types/item.js';
 import type { EconomyPriceEntry, PoeNinjaEconomyService } from './poe-ninja.js';
 import type { TradeListingItem } from './trade2-client.js';
 
@@ -135,12 +135,17 @@ export function formatExaltedOrDivine(exaltedAmount: number, divToEx: number): s
   if (exaltedAmount >= 10) {
     return `${Math.round(exaltedAmount)} Ex`;
   }
-  return `${Number(exaltedAmount.toFixed(1))} Ex`;
+  return `${roundExalted(exaltedAmount)} Ex`;
 }
 
 /** Rounds a unit price for text without turning cheap items into zero. */
 function displayNumber(value: number): number {
   return Number(value >= 1 ? value.toFixed(2) : value.toPrecision(3));
+}
+
+/** Rounds an Exalted amount to one decimal, or finer below 1 so cheap items keep a price. */
+function roundExalted(value: number): number {
+  return value >= 1 ? Number(value.toFixed(1)) : displayNumber(value);
 }
 
 function percentile(sortedAsc: number[], p: number): number {
@@ -162,8 +167,12 @@ export function analyzeItemAffixes(item: ParsedItem): AffixValuationSummary {
     (m) => m.origin === 'explicit' || m.origin === 'fractured' || m.origin === 'desecrated',
   );
 
-  const prefixCount = explicitMods.filter((m) => m.affixType === 'prefix').length;
-  const suffixCount = explicitMods.filter((m) => m.affixType === 'suffix').length;
+  // A hybrid affix has several lines but takes one slot
+  const affixKey = (mod: ParsedMod) => mod.affixGroup ?? mod.id;
+  const countAffixes = (type: AffixType) =>
+    new Set(explicitMods.filter((m) => m.affixType === type).map(affixKey)).size;
+  const prefixCount = countAffixes('prefix');
+  const suffixCount = countAffixes('suffix');
   const maxSlots = item.rarity === 'Magic' ? 1 : item.rarity === 'Rare' ? 3 : 0;
 
   // Only claim known open slots if Ctrl+Alt+C affix types were parsed (or total explicits < max)
@@ -173,24 +182,19 @@ export function analyzeItemAffixes(item: ParsedItem): AffixValuationSummary {
 
   const scoredMods: Array<{ modId: string; score: number }> = [];
   const highlightSet = new Set<string>();
+  const countedAffixes = new Set<number | string>();
   let highTierCount = 0;
+  let totalScore = 0;
 
   for (const mod of explicitMods) {
-    let modScore = 0;
+    let tierScore = 0;
     if (mod.tier !== undefined) {
-      if (mod.tier === 1) {
-        modScore += 45;
-        highTierCount += 1;
-      } else if (mod.tier === 2) {
-        modScore += 32;
-        highTierCount += 1;
-      } else if (mod.tier === 3) {
-        modScore += 20;
-        highTierCount += 1;
-      } else if (mod.tier <= 5) {
-        modScore += 10;
-      }
+      if (mod.tier === 1) tierScore = 45;
+      else if (mod.tier === 2) tierScore = 32;
+      else if (mod.tier === 3) tierScore = 20;
+      else if (mod.tier <= 5) tierScore = 10;
     }
+    let modScore = tierScore;
 
     for (const pattern of HIGH_DEMAND_MOD_PATTERNS) {
       if (pattern.re.test(mod.template) || pattern.re.test(mod.displayText)) {
@@ -200,6 +204,12 @@ export function analyzeItemAffixes(item: ParsedItem): AffixValuationSummary {
     }
 
     scoredMods.push({ modId: mod.id, score: modScore });
+
+    // Each line is its own search filter, but the affix's tier counts once
+    totalScore += modScore;
+    if (countedAffixes.has(affixKey(mod))) totalScore -= tierScore;
+    else if (mod.tier !== undefined && mod.tier <= 3) highTierCount += 1;
+    countedAffixes.add(affixKey(mod));
   }
 
   scoredMods.sort((a, b) => b.score - a.score);
@@ -215,7 +225,6 @@ export function analyzeItemAffixes(item: ParsedItem): AffixValuationSummary {
     highlightSet.add(`Open Suffix (${openSuffixes})`);
   }
 
-  const totalScore = scoredMods.reduce((sum, m) => sum + m.score, 0);
   const qualityGrade: 'S' | 'A' | 'B' | 'C' =
     totalScore >= 130 || highTierCount >= 4
       ? 'S'
@@ -300,7 +309,7 @@ export function estimateItemSellPrice(options: {
           ? 'medium'
           : 'low';
 
-    const fairDiv = Number((p50 / divToEx).toFixed(2));
+    const fairDiv = displayNumber(p50 / divToEx);
     const fairStr = formatExaltedOrDivine(p50, divToEx);
     const rangeStr = `${formatExaltedOrDivine(p25, divToEx)} – ${formatExaltedOrDivine(p75, divToEx)}`;
     const filterNote =
@@ -311,9 +320,9 @@ export function estimateItemSellPrice(options: {
     return {
       source: 'trade-comparables',
       confidence,
-      quickSellExalted: Number(p25.toFixed(1)),
-      fairValueExalted: Number(p50.toFixed(1)),
-      highValueExalted: Number(p75.toFixed(1)),
+      quickSellExalted: roundExalted(p25),
+      fairValueExalted: roundExalted(p50),
+      highValueExalted: roundExalted(p75),
       fairValueDivine: fairDiv,
       divineToExaltedRate: divToEx,
       sampleCount: originalCount,
@@ -338,10 +347,10 @@ export function estimateItemSellPrice(options: {
     return {
       source: 'poe.ninja',
       confidence: instantPrice.source === 'poe.ninja' ? 'high' : 'low',
-      quickSellExalted: Number((totalEx * 0.95).toFixed(1)),
-      fairValueExalted: Number(totalEx.toFixed(1)),
-      highValueExalted: Number((totalEx * 1.05).toFixed(1)),
-      fairValueDivine: Number((totalEx / divToEx).toFixed(2)),
+      quickSellExalted: roundExalted(totalEx * 0.95),
+      fairValueExalted: roundExalted(totalEx),
+      highValueExalted: roundExalted(totalEx * 1.05),
+      fairValueDivine: displayNumber(totalEx / divToEx),
       divineToExaltedRate: divToEx,
       sampleCount: instantPrice.volume ?? 1,
       trimmedOutliers: 0,
@@ -360,10 +369,10 @@ export function estimateItemSellPrice(options: {
     return {
       source: 'trade-comparables',
       confidence: 'low',
-      quickSellExalted: Number((onlyEx * 0.85).toFixed(1)),
-      fairValueExalted: Number(onlyEx.toFixed(1)),
-      highValueExalted: Number((onlyEx * 1.15).toFixed(1)),
-      fairValueDivine: Number((onlyEx / divToEx).toFixed(2)),
+      quickSellExalted: roundExalted(onlyEx * 0.85),
+      fairValueExalted: roundExalted(onlyEx),
+      highValueExalted: roundExalted(onlyEx * 1.15),
+      fairValueDivine: displayNumber(onlyEx / divToEx),
       divineToExaltedRate: divToEx,
       sampleCount: 1,
       trimmedOutliers: 0,
