@@ -107,6 +107,23 @@ it('preserves the stash search on repeated reports of the same zone', async () =
   expect(store.getState().activeStashRegex).toBe('');
 });
 
+it('keeps HUD widgets hidden until the zone changes or the player levels up', async () => {
+  const { emit, zone } = bridge();
+  await store.getState().initialize();
+  zone('Clearfell Encampment');
+  store.setState({ presetBarHiddenZone: 'Clearfell Encampment', nextPassivesHudHidden: true });
+  zone('Clearfell Encampment');
+  expect(store.getState()).toMatchObject({
+    presetBarHiddenZone: 'Clearfell Encampment', nextPassivesHudHidden: true,
+  });
+  zone('Clearfell');
+  expect(store.getState()).toMatchObject({ presetBarHiddenZone: null, nextPassivesHudHidden: true });
+  emit('onGameLogEvent', {
+    type: 'level-up', characterName: 'Player', className: 'Monk', level: 42, isOwnCharacter: true,
+  });
+  expect(store.getState().nextPassivesHudHidden).toBe(false);
+});
+
 it('retries failed startup without leaving listeners behind', async () => {
   const { api, handlers } = bridge();
   api.getInitialState.mockRejectedValueOnce(new Error('unavailable'));

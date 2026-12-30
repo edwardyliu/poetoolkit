@@ -217,7 +217,7 @@ function Controls() {
     <select aria-label="Zone" value={zone} onChange={e => {
       const zone = e.target.value;
       save({ zone, session: core.applySession(data.session, { type: 'zone.entered', zone }, Date.now()) });
-      store.setState({ currentZone: zone });
+      store.setState({ currentZone: zone, presetBarHiddenZone: null });
     }}>
       {['Clearfell', 'Clearfell Encampment', 'The Riverbank', 'The Grelwood', 'The Dreadnought Vanguard'].map(z =>
         <option key={z}>{z}</option>)}

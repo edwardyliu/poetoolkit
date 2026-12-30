@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { createBlankPobBuild, createDefaultPluginRegistry, type PobBuildDocument } from '@poetoolkit/core';
 import { mount, unmountAll } from '../../testing/mount.js';
 import { useToolkitStore as store } from '../../store/useToolkitStore.js';
+import { NextPassiveNodesHud } from './NextPassiveNodesHud.js';
 import { PassiveTreeOverlay } from './PassiveTreeOverlay.js';
 import { PobMigrationGuide } from './PobMigrationGuide.js';
 import { PobPanel } from './PobPanel.js';
@@ -41,6 +42,7 @@ const staged: PobBuildDocument = {
 const meta = (doc: PobBuildDocument) => ({ ...doc, isActive: true }) as never;
 
 const api = {
+  setOverlayMousePassthrough: vi.fn(),
   pobUpdatePassives: vi.fn(),
   pobCreateBuild: vi.fn(),
   pobSaveBuild: vi.fn(),
@@ -61,7 +63,9 @@ beforeEach(() => {
   api.pobListSnapshots.mockResolvedValue([]);
   api.pobGetMigrationProgress.mockResolvedValue([]);
   api.pobGetActiveBuild.mockResolvedValue(null);
-  vi.stubGlobal('window', { poetoolkit: api });
+  const events = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  vi.stubGlobal('window', { poetoolkit: api, ...events });
+  vi.stubGlobal('document', events);
   store.setState({ plugins: createDefaultPluginRegistry().listSnapshots() });
 });
 afterEach(() => {
@@ -265,4 +269,12 @@ it('ignores a snapshot list that arrives after switching builds', async () => {
   finish([{ id: 's', buildId: 'a', label: 'Old build', level: 5 }]);
   await view.settle();
   expect(view.text()).not.toContain('Old build');
+});
+
+it('keeps the passive nodes HUD hidden after the overlay was open', () => {
+  show(staged);
+  const view = mount(<NextPassiveNodesHud />);
+  view.click('Hide Next Passive Nodes HUD');
+  view.unmount();
+  expect(mount(<NextPassiveNodesHud />).query('Hide Next Passive Nodes HUD')).toBeUndefined();
 });

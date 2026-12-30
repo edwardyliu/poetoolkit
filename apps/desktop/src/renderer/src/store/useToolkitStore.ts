@@ -251,6 +251,10 @@ export interface ToolkitState {
   pobItemDelta: PobItemDeltaResult | null;
   /** Recent `Client.txt` level-up pulse surfaced on the Next Passive Nodes HUD. */
   pobLevelUpPulse: { level: number; className: string; atMs: number } | null;
+  /** Zone in which the user hid the Quick Bar, or `null`. Entering another zone clears it. */
+  presetBarHiddenZone: string | null;
+  /** `true` after the user hid the Next Passive Nodes HUD, until the next level-up. */
+  nextPassivesHudHidden: boolean;
   /**
    * Optional passive node comparison injected from the Build Migration Guide: `nodes` is the
    * baseline and `specIndex` the stage of the active build it is compared with.
@@ -541,6 +545,8 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   fullViewportOverlayPluginId: null,
   pobItemDelta: null,
   pobLevelUpPulse: null,
+  presetBarHiddenZone: null,
+  nextPassivesHudHidden: false,
   pobTreeCompareOverride: null,
   pobBusy: false,
   stashSnapshot: null,
@@ -598,8 +604,9 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
           ...(isDisabled(state.fullViewportOverlayPluginId) ? { fullViewportOverlayPluginId: null } : {}),
           // PoB slice: drop transient HUD state so it does not reappear on re-enable.
           ...(isDisabled(POB_PLUGIN.manifest.id)
-            ? { pobItemDelta: null, pobLevelUpPulse: null }
+            ? { pobItemDelta: null, pobLevelUpPulse: null, nextPassivesHudHidden: false }
             : {}),
+          ...(isDisabled(REGEX_SEARCH_PLUGIN.manifest.id) ? { presetBarHiddenZone: null } : {}),
         };
       });
     });
@@ -622,6 +629,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
         set((state) => ({
           currentZone: ev.zoneName,
           activeStashRegex: shouldClear && state.currentZone !== ev.zoneName ? '' : state.activeStashRegex,
+          presetBarHiddenZone: state.presetBarHiddenZone === ev.zoneName ? ev.zoneName : null,
         }));
       } else if (ev.type === 'level-up' && ev.isOwnCharacter === true) {
         // Match main's character state. A disabled build plugin cannot identify the player.
@@ -637,6 +645,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
             className: ev.className,
             atMs: Date.now(),
           },
+          nextPassivesHudHidden: false,
         });
       }
     });

@@ -223,6 +223,14 @@ it.each(['town bar', 'preset list'])('stops editing a preset when another is loa
   expect(api.saveRegexPreset.mock.calls[0][0].name).not.toBe('Alpha');
 });
 
+it('keeps the town bar hidden in the same zone after the overlay was open', () => {
+  store.setState({ currentZone: 'Clearfell Encampment' });
+  const view = mount(<TownVendorPresetBar />);
+  view.click('Hide bar in this hub');
+  view.unmount();
+  expect(mount(<TownVendorPresetBar />).query('Hide bar in this hub')).toBeUndefined();
+});
+
 it.each([
   ['vendor', 'stash', 'Stash'],
   ['stash', 'vendor', 'Vendor'],
