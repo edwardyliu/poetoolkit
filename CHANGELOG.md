@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Opt-in Community Addons for local campaign routes, independent updates and rollback, plus an offline validator.
 - **Path of Building (PoE 2) plugin (`pob`)**: headless upstream `PathOfBuilding-PoE2` Lua engine in an isolated worker, build import/export (codes, XML, `pobb.in`), clipboard upgrade deltas, passive tree overlay, and Next Passive Nodes HUD, with a GitHub Releases runtime updater and a bundled offline snapshot.
 - PoB runtime updater hardening: one update operation at a time; conditional `If-None-Match` release checks with rate-limit reporting and request timeouts; downloads streamed to disk with a stall timeout, byte cap, and final-host allowlist; asynchronous extraction off the Main thread's critical path with per-entry/total size caps and CRC-32 checks; every extracted file verified against upstream `manifest.xml` SHA-1s; commit SHA recorded per version (SQLite schema v3); Windows-safe swaps that retry `EPERM`/`EBUSY` renames and never delete the live runtime; stale work folders swept at startup; rollback that keeps the previous version when the target fails to start.
-- PoB Lua engine: requests run one at a time with timeouts measured from dispatch, a hung or crashed worker is recycled instead of wedging the engine, hover previews are coalesced latest-wins, and workers run with V8 heap limits (these do not cover the memory that Lua itself uses).
+- PoB Lua engine: requests run one at a time with timeouts measured from dispatch, a worker that hangs, crashes or runs out of memory is recycled instead of wedging the engine, hover previews are coalesced latest-wins, and workers run with V8 heap limits and a 1 GB limit for the memory that Lua itself uses.
 - Passive tree edits are incremental (`PobPassiveTreeEdit`, `applyPobPassiveTreeEdit`): rapid clicks compose instead of overwriting each other, the tree updates optimistically, and recalculation runs in the background without storing stale summaries.
 - Decompression limits for PoB share codes, imported XML/files, and Lua-side inflation (`POB_SHARE_CODE_MAX_CHARS`, `POB_XML_MAX_BYTES`).
 - Plugin contract: `PluginManifest.secondaryHotkeys` (with `opensFullViewportOverlay`), `RendererPluginDescriptor.FullViewportOverlayComponent`, and `RendererPluginDescriptor.ItemInsightComponent` rendered by `<PluginItemInsights>` inside each contributor's own error boundary.
@@ -138,6 +138,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Price check: the minimum DPS that **Exact Base** adds to weapon searches is shown.
 - Wiki: the search box names the site that Enter opens.
 - Regex search: the setting that clears the Stash Rail arrows now says that any zone change clears them.
+- macOS: closing the window quits PoEToolkit instead of leaving it running in the Dock without a window.
+- **Auto-Detect** for the stash account stops waiting after 10 seconds when pathofexile.com does not answer, and opens the sign-in window.
+- Pop-ups opened from the pathofexile.com sign-in window also show the address of the current site in their title.
+- The Path of Building engine uses much less memory in long sessions, and one that runs out of memory restarts instead of slowing down your computer.
 - README: hotkeys are described correctly. They work in every program, not only in the game, and can be changed.
 - Plugin guide: the tutorial plugin keeps timing zones while you play, and its number setting can be typed into.
 
