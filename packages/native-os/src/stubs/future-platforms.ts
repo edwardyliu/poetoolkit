@@ -27,6 +27,18 @@ import type {
 import { isAllowedWebUrl } from '../windows/browser-adapter.js';
 import { isPoEItemClipboard, validateSingleActionChatCommand } from '@poetoolkit/core';
 
+/** Path of Exile 2 on Steam; names its Proton prefix folder. */
+const POE2_STEAM_APP_ID = '2694490';
+
+/** `steamapps` folders of the default Steam library, by either path Steam is found under. */
+function linuxSteamAppsDirs(): string[] {
+  const home = os.homedir();
+  return [
+    path.join(home, '.local', 'share', 'Steam', 'steamapps'),
+    path.join(home, '.steam', 'steam', 'steamapps'),
+  ];
+}
+
 /**
  * OS-independent path resolver stubs for future Linux (Steam/Proton) and macOS support.
  */
@@ -36,10 +48,7 @@ export class FuturePlatformPaths implements IPlatformPaths {
   getCandidateClientLogPaths(): string[] {
     const home = os.homedir();
     if (this.platform === 'linux') {
-      return [
-        path.join(home, '.local', 'share', 'Steam', 'steamapps', 'common', 'Path of Exile 2', 'logs', 'Client.txt'),
-        path.join(home, '.steam', 'steam', 'steamapps', 'common', 'Path of Exile 2', 'logs', 'Client.txt'),
-      ];
+      return linuxSteamAppsDirs().map((dir) => path.join(dir, 'common', 'Path of Exile 2', 'logs', 'Client.txt'));
     }
     if (this.platform === 'darwin') {
       return [
@@ -61,6 +70,13 @@ export class FuturePlatformPaths implements IPlatformPaths {
     if (this.platform === 'darwin') {
       return path.join(home, 'Library', 'Application Support', 'Path of Exile 2');
     }
+    if (this.platform === 'linux') {
+      // The game runs in Proton and keeps its files in the Documents folder of its own prefix.
+      // Steam creates that prefix on the first start; until then this is where it will be.
+      const prefixes = linuxSteamAppsDirs().map((dir) => path.join(dir, 'compatdata', POE2_STEAM_APP_ID, 'pfx'));
+      const prefix = prefixes.find((dir) => fs.existsSync(dir)) ?? prefixes[0];
+      return path.join(prefix, 'drive_c', 'users', 'steamuser', 'Documents', 'My Games', 'Path of Exile 2');
+    }
     return path.join(home, '.local', 'share', 'Path of Exile 2');
   }
 
@@ -69,26 +85,6 @@ export class FuturePlatformPaths implements IPlatformPaths {
   }
 
   getBuildPlannerDirectory(): string {
-    const home = os.homedir();
-    if (this.platform === 'linux') {
-      return path.join(
-        home,
-        '.local',
-        'share',
-        'Steam',
-        'steamapps',
-        'compatdata',
-        '2315204395',
-        'pfx',
-        'drive_c',
-        'users',
-        'steamuser',
-        'Documents',
-        'My Games',
-        'Path of Exile 2',
-        'BuildPlanner',
-      );
-    }
     return path.join(this.getLootFilterDirectory(), 'BuildPlanner');
   }
 }
