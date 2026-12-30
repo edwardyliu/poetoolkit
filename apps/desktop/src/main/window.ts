@@ -21,8 +21,17 @@ function normalizedFilePath(url: URL): string {
   return process.platform === 'win32' ? decoded.toLowerCase() : decoded;
 }
 
-/** Only the renderer's own page may load in the window: it holds the full preload API. */
-function isRendererUrl(targetUrl: string, indexHtmlPath: string): boolean {
+/**
+ * Whether a URL is the renderer's own page: the dev server's origin when `ELECTRON_RENDERER_URL`
+ * is set, otherwise the packaged `index.html`. Only that page may load in the window and call
+ * trusted handlers, because it holds the full preload API. File paths are compared decoded, since
+ * Chromium and Node escape characters such as `[` and `~` differently.
+ *
+ * @param targetUrl - URL to test.
+ * @param indexHtmlPath - Absolute path of the packaged `index.html`.
+ * @returns `true` for the renderer's page; `false` for anything else, including a malformed URL.
+ */
+export function isRendererUrl(targetUrl: string, indexHtmlPath: string): boolean {
   try {
     const target = new URL(targetUrl);
     const devUrl = process.env.ELECTRON_RENDERER_URL;

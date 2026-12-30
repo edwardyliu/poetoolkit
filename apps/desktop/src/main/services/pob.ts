@@ -162,8 +162,8 @@ export class PobService {
   private checkTimer: ReturnType<typeof setTimeout> | null = null;
   /** Debounce timer for automatic `.build` sync into PoE 2's `BuildPlanner` folder. */
   private autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Build ID currently queued for debounced `.build` auto-sync. */
-  private autoSyncBuildId: string | null = null;
+  /** Build IDs waiting for debounced `.build` auto-sync, oldest save first. */
+  private readonly autoSyncBuildIds = new Set<string>();
   /** Boots in a row that timed out; `lastError` tells callers sharing one boot from a new one. */
   private bootTimeouts: { version: string; count: number; lastError: unknown } | null = null;
 
@@ -395,8 +395,8 @@ export class PobService {
       if (this.autoSyncTimer) {
         clearTimeout(this.autoSyncTimer);
         this.autoSyncTimer = null;
-        this.autoSyncBuildId = null;
       }
+      this.autoSyncBuildIds.clear();
       this.engine.dispose();
       if (hadWorker) {
         this.callbacks.log?.('info', 'POB', 'plugin:disabled:disposed-worker');
@@ -722,11 +722,7 @@ export class PobService {
    * synced file whose name another saved build uses is kept and becomes that build's file.
    */
   async deleteBuild(id: string): Promise<PobDeleteBuildResult> {
-    if (this.autoSyncBuildId === id && this.autoSyncTimer) {
-      clearTimeout(this.autoSyncTimer);
-      this.autoSyncTimer = null;
-      this.autoSyncBuildId = null;
-    }
+    this.autoSyncBuildIds.delete(id);
 
     const candidates = this.listSyncedPlannerFiles(id);
 
@@ -1169,21 +1165,32 @@ export class PobService {
     if (this.autoSyncTimer) {
       clearTimeout(this.autoSyncTimer);
     }
-    this.autoSyncBuildId = buildId;
+    // Re-added last, so builds that share a file name are written in the order they were saved.
+    this.autoSyncBuildIds.delete(buildId);
+    this.autoSyncBuildIds.add(buildId);
     this.autoSyncTimer = setTimeout(() => {
       this.autoSyncTimer = null;
-      this.autoSyncBuildId = null;
+      const buildIds = [...this.autoSyncBuildIds];
+      this.autoSyncBuildIds.clear();
+      void this.autoSyncBuilds(buildIds);
+    }, POB_AUTO_SYNC_DEBOUNCE_MS);
+    this.autoSyncTimer.unref?.();
+  }
+
+  private async autoSyncBuilds(buildIds: string[]): Promise<void> {
+    for (const buildId of buildIds) {
       if (this.disposed || !this.isPluginEnabled() || !this.getConfig().autoSyncBuildPlanner) {
         return;
       }
-      // Sync all stages (produces `<BuildName>.build` for 1-stage builds and `<BuildName> - <Stage>.build` for multi-stage builds)
-      void this.syncBuildToInGamePlanner({ buildId, allSpecs: true }).catch((err: unknown) => {
+      try {
+        // Sync all stages (produces `<BuildName>.build` for 1-stage builds and `<BuildName> - <Stage>.build` for multi-stage builds)
+        await this.syncBuildToInGamePlanner({ buildId, allSpecs: true });
+      } catch (err) {
         this.callbacks.log?.('warn', 'POB', 'build-planner:auto-sync:error', {
           error: err instanceof Error ? err.message : String(err),
         });
-      });
-    }, POB_AUTO_SYNC_DEBOUNCE_MS);
-    this.autoSyncTimer.unref?.();
+      }
+    }
   }
 
   /** Freezes the current build state into `pob_build_snapshots`. */
@@ -1594,8 +1601,8 @@ export class PobService {
     if (this.autoSyncTimer) {
       clearTimeout(this.autoSyncTimer);
       this.autoSyncTimer = null;
-      this.autoSyncBuildId = null;
     }
+    this.autoSyncBuildIds.clear();
     this.recalcState.clear();
     this.engine.dispose();
   }

@@ -192,10 +192,10 @@ function PobSettingsTab({
             )}
             Check Updates
           </button>
-          {/* Offer Install for any newer release (including a previously rejected one so manual
-              retry matches the banner message) or while an install is in progress. */}
+          {/* Offer Install for any available release (the same version from another repository, or a
+              previously rejected one so manual retry matches the banner message) or while an
+              install is in progress. */}
           {pobRuntimeStatus.latestVersion &&
-            pobRuntimeStatus.latestVersion !== pobRuntimeStatus.activeVersion &&
             (pobRuntimeStatus.updateStatus === 'update-available' ||
               pobRuntimeStatus.rejectedRelease?.version === pobRuntimeStatus.latestVersion ||
               isBusy) &&

@@ -439,7 +439,10 @@ function extractItemModLines(
   itemName: string,
   baseType: string,
 ): { implicits: string[]; explicits: string[] } {
-  const rawLines = splitItemLines(rawText);
+  const allLines = splitItemLines(rawText);
+  // Path of Building writes the item's properties and settings before this line, never modifiers.
+  const modsStart = allLines.findIndex((line) => /^implicits:/i.test(line));
+  const rawLines = modsStart < 0 ? allLines : allLines.slice(modsStart);
   const implicits: string[] = [];
   const explicits: string[] = [];
   const nameLower = itemName.trim().toLowerCase();

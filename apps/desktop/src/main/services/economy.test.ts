@@ -34,6 +34,18 @@ describe('economy services', () => {
     expect(t.ctx.localDb.getCachedApi('economy:partial')).toBeNull();
   });
 
+  it('does not cache prices when the refresh was dropped for another league', async () => {
+    t.services.economy.refresh.mockResolvedValueOnce(economySnapshot('Hardcore'));
+    await refreshAndCacheEconomy(t.ctx, 'Standard');
+
+    // Dropped before the other league finished: the old prices of this league are still loaded
+    const loaded = economySnapshot('Standard');
+    t.services.economy.getSnapshot.mockReturnValueOnce(loaded);
+    t.services.economy.refresh.mockResolvedValueOnce(loaded);
+    await refreshAndCacheEconomy(t.ctx, 'Standard');
+    expect(t.ctx.localDb.getCachedApi('economy:standard')).toBeNull();
+  });
+
   it('hydrates services and the league list from SQLite', () => {
     expect(hydrateServicesFromSqlite(t.ctx, 'Standard')).toEqual({
       economyFresh: false,

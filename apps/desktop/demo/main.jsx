@@ -5,7 +5,7 @@ import { App } from '../src/renderer/src/App';
 import { useToolkitStore as store } from '../src/renderer/src/store/useToolkitStore';
 import '../src/renderer/src/styles/globals.css';
 import './style.css';
-import { inventory, prices, summary, importBuild, exportBuild } from './services';
+import { inventory, prices, summary, importBuild, exportBuild, leagueSync, demoAccount } from './services';
 
 const key = 'poetoolkit.browser.v1';
 const state = store.getState;
@@ -101,8 +101,8 @@ window.poetoolkit = {
   openTradeLoginWindow: unavailable,
   pickClientLogFile: unavailable,
   pickCustomBrowserExecutable: unavailable,
-  detectLeague: async () => state().settings.league,
-  detectStashAccount: async () => 'Demo',
+  detectLeague: async () => leagueSync(state()),
+  detectStashAccount: async () => demoAccount,
   clearApiCache: unavailable,
   checkForUpdates: offline,
   refreshEconomy: async () => state().economy,

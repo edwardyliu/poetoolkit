@@ -70,10 +70,12 @@ export function subscribeBridgeEvents(ctx: MainContext): void {
 
   nativeBridge.gameLog.onEvent((rawEvent: GameLogEvent) => {
     let event = rawEvent;
-    // Keep private chat and character names out of diagnostics.
+    // Keep private chat, character names, and local paths out of diagnostics.
     const logMeta = event.type === 'whisper'
       ? { type: event.type, direction: event.direction, timestamp: event.timestamp }
-      : event.type === 'level-up' ? { ...event, characterName: '[redacted]' } : event;
+      : event.type === 'level-up' ? { ...event, characterName: '[redacted]' }
+        // The path of Client.txt is in `path` and in most error messages.
+        : event.type === 'log-attached' || event.type === 'log-error' ? { type: event.type } : event;
     ctx.log('info', 'GAMELOG', event.type, logMeta as unknown as Record<string, unknown>);
     if (event.type === 'zone-entered') {
       ctx.state.currentZone = event.zoneName;

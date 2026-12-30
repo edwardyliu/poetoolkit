@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GggDynamicRateLimiter } from './rate-limiter.js';
 import { stripPoeMarkup, Trade2Client } from './trade2-client.js';
+import { Trade2PublicStashProvider } from '../stash/indexer.js';
 import { parsePoE2Item } from '../item-parser/parser.js';
 import { POE2_SAMPLE_ITEMS } from '../item-parser/samples.js';
 import {
@@ -208,6 +209,72 @@ describe('Trade2Client request queue', () => {
     expect((await fetchLimited.search({ league: 'Standard', item })).error).toMatch(
       /^Found 9 results, but .* rate limit .* retry in 6\d s\.$/,
     );
+  });
+
+  it('keeps a price check and a stash sync within GGG\'s limits when they share a limiter', async () => {
+    const rules = { search: [[5, 10], [15, 60]], fetch: [[12, 4], [16, 12]] };
+    const item = parsePoE2Item(POE2_SAMPLE_ITEMS[1].clipboardText)!;
+    for (const startMs of [0, 2_000, 5_000, 8_000]) {
+      vi.useFakeTimers({ now: 1_000_000 });
+      const hits: Record<'search' | 'fetch', number[]> = { search: [], fetch: [] };
+      let overLimit = 0;
+      const server = async (url: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        if (url.includes('/data/')) return respond(200, {}, { result: [] });
+        const scope = url.includes('/search/') ? 'search' : 'fetch';
+        hits[scope].push(Date.now());
+        const state = rules[scope].map(([, sec]) => hits[scope].filter((t) => t > Date.now() - sec * 1000).length);
+        if (rules[scope].some(([max], i) => state[i] > max)) overLimit += 1;
+        const headers = {
+          'X-Rate-Limit-Policy': scope,
+          'X-Rate-Limit-Ip': rules[scope].map(([max, sec]) => `${max}:${sec}:60`).join(','),
+          'X-Rate-Limit-Ip-State': rules[scope].map(([, sec], i) => `${state[i]}:${sec}:0`).join(','),
+        };
+        if (scope === 'search') {
+          const result = Array.from({ length: 100 }, (_, i) => `${hits.search.length}_${i}`);
+          return respond(200, headers, { id: 'q', total: 200, result });
+        }
+        const ids = url.split('/fetch/')[1].split('?')[0].split(',');
+        return respond(200, headers, { result: ids.map((id) => ({ id, item: { name: id } })) });
+      };
+
+      const limiter = new GggDynamicRateLimiter();
+      const sync = new Trade2PublicStashProvider(server, limiter).syncStash({ accountName: 'A#1', league: 'Standard' });
+      await vi.advanceTimersByTimeAsync(startMs);
+      let answeredAt = Infinity;
+      void new Trade2Client(server, limiter).search({ league: 'Standard', item }).then(() => (answeredAt = Date.now()));
+      await vi.runAllTimersAsync();
+      expect(overLimit).toBe(0);
+      expect((await sync).items).toHaveLength(180);
+      // At most its own 5 s rate-limit wait plus the requests themselves
+      expect(answeredAt - 1_000_000 - startMs).toBeLessThan(6_000);
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not hold up others while a request waits, and checks the limit again afterwards', async () => {
+    vi.useFakeTimers({ now: 0 });
+    const limiter = new GggDynamicRateLimiter({ safetyBufferMs: 0 });
+    const sent: string[] = [];
+    // One request per 10 s
+    const send = (name: string, maxWaitMs: number) =>
+      limiter.request(
+        async () => {
+          sent.push(`${name} ${Date.now()}`);
+          return respond(200, { 'X-Rate-Limit-Ip': '1:10:60', 'X-Rate-Limit-Ip-State': '1:10:0' });
+        },
+        name,
+        {},
+        { scope: 'search', maxWaitMs },
+      );
+    await send('first', 0);
+    const syncs = Promise.all([send('sync1', 65_000), send('sync2', 65_000), send('sync3', 15_000)]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await send('price', 5_000)).status).toBe(429);
+    expect(Date.now()).toBe(0);
+    await vi.runAllTimersAsync();
+    expect((await syncs).map((res) => res.status)).toEqual([200, 200, 429]);
+    expect(sent).toEqual(['first 0', 'sync1 10000', 'sync2 20000']);
   });
 
   it('aborts a stalled request so later ones still run', async () => {

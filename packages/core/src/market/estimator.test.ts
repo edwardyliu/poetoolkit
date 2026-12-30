@@ -257,4 +257,21 @@ Expert Plate
       expect(reasoning(text, count)).not.toContain('every Unique');
     }
   });
+
+  it('shows no open affix slots that a jewel or a finished item does not have', () => {
+    const affixes = ['Prefix', 'Prefix', 'Suffix'].map(
+      (type, i) => `{ ${type} Modifier "Affix${i}" (Tier: 1) }\n${10 + i}% increased Global Test${i}`,
+    );
+    const summary = (itemClass: string, flag = '') =>
+      analyzeItemAffixes(
+        parsePoE2Item(`Item Class: ${itemClass}\nRarity: Rare\nDoom Eye\nEmerald\n--------\nItem Level: 80\n--------\n${affixes.join('\n')}${flag}`)!,
+      );
+    expect(summary('Jewels')).toMatchObject({ openPrefixes: 0, openSuffixes: 1 });
+    expect(summary('Rings')).toMatchObject({ openPrefixes: 1, openSuffixes: 2 });
+    for (const flag of ['Corrupted', 'Mirrored']) {
+      const locked = summary('Rings', `\n--------\n${flag}`);
+      expect(locked).toMatchObject({ prefixCount: 2, suffixCount: 1, openPrefixes: 0, openSuffixes: 0, qualityGrade: 'S' });
+      expect(locked.highlights.join()).not.toContain('Open');
+    }
+  });
 });

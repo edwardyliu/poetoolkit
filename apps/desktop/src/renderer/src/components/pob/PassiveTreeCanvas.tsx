@@ -694,9 +694,10 @@ export function PassiveTreeCanvas({
   };
 
   const handleMouseUp = (ev: React.MouseEvent<HTMLCanvasElement>) => {
-    const wasMoved = draggingRef.current.moved;
+    // A press that began outside the canvas is not a click on the tree.
+    const { active: wasPressed, moved: wasMoved } = draggingRef.current;
     draggingRef.current.active = false;
-    if (wasMoved || ev.button !== 0 || !hoveredNode) return;
+    if (!wasPressed || wasMoved || ev.button !== 0 || !hoveredNode) return;
 
     if (ev.shiftKey) {
       applyPlannedToggle(hoveredNode);

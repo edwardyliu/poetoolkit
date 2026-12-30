@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Opt-in Community Addons for local campaign routes, independent updates and rollback, plus an offline validator.
 - **Path of Building (PoE 2) plugin (`pob`)**: headless upstream `PathOfBuilding-PoE2` Lua engine in an isolated worker, build import/export (codes, XML, `pobb.in`), clipboard upgrade deltas, passive tree overlay, and Next Passive Nodes HUD, with a GitHub Releases runtime updater and a bundled offline snapshot.
 - PoB runtime updater hardening: one update operation at a time; conditional `If-None-Match` release checks with rate-limit reporting and request timeouts; downloads streamed to disk with a stall timeout, byte cap, and final-host allowlist; asynchronous extraction off the Main thread's critical path with per-entry/total size caps and CRC-32 checks; every extracted file verified against upstream `manifest.xml` SHA-1s; commit SHA recorded per version (SQLite schema v3); Windows-safe swaps that retry `EPERM`/`EBUSY` renames and never delete the live runtime; stale work folders swept at startup; rollback that keeps the previous version when the target fails to start.
-- PoB Lua engine: requests run one at a time with timeouts measured from dispatch, a hung or crashed worker is recycled instead of wedging the engine, hover previews are coalesced latest-wins, and workers run with V8 heap limits.
+- PoB Lua engine: requests run one at a time with timeouts measured from dispatch, a hung or crashed worker is recycled instead of wedging the engine, hover previews are coalesced latest-wins, and workers run with V8 heap limits (these do not cover the memory that Lua itself uses).
 - Passive tree edits are incremental (`PobPassiveTreeEdit`, `applyPobPassiveTreeEdit`): rapid clicks compose instead of overwriting each other, the tree updates optimistically, and recalculation runs in the background without storing stale summaries.
 - Decompression limits for PoB share codes, imported XML/files, and Lua-side inflation (`POB_SHARE_CODE_MAX_CHARS`, `POB_XML_MAX_BYTES`).
 - Plugin contract: `PluginManifest.secondaryHotkeys` (with `opensFullViewportOverlay`), `RendererPluginDescriptor.FullViewportOverlayComponent`, and `RendererPluginDescriptor.ItemInsightComponent` rendered by `<PluginItemInsights>` inside each contributor's own error boundary.
@@ -111,6 +111,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Price check: unidentified Uniques are searched by base type, so the results cover every Unique on that base.
 - Price check: flavour text of corrupted or priced Uniques is no longer listed as modifiers, catalyst quality is read, and modifiers marked "Unscalable Value" can be searched.
 - Codex: campaign rewards no longer mention the removed Cruel difficulty, and the Valley of the Titans reward is up to date.
+- Community Addons work when PoEToolkit is installed in a folder with `~`, `[` or `]` in its path.
+- Changing the Path of Building repository now offers the new repository's build even when its version is the one you already run, and keeps your current build if the new one does not start.
+- Settings you change while league prices are downloading no longer jump back to their old values in the app.
+- PoB: saving two builds shortly after each other now syncs both to the game's `BuildPlanner` folder, not only the last one.
+- Price checks during a stash sync no longer cause a GGG lockout: both count toward the same limit, and a price check does not wait behind the sync.
+- Price checks, wiki links and PoB comparisons work for items your character cannot use. The game's warning line was read as the item's name.
+- Exported in-game `.build` files no longer list Path of Building settings such as `Rune: Iron Rune` or `Catalyst: Flesh` as item modifiers, which could push out real ones.
+- PoB builds: Magic and Normal items no longer show a property such as `Armour: 100` as their base type. Import a saved build again to correct it.
+- PoB gear view and migration guide: Uniques imported from an in-game `.build` file show their current modifiers instead of an old version's.
+- Switching league twice in quick succession no longer leaves the prices of the league you switched away from.
+- Regex search: **Any Shield / Buckler** no longer highlights every item with Energy Shield, and **Any Body Armour** no longer highlights Armour modifiers on other items. Presets saved earlier keep their old expression until saved again.
+- Price check: open affix slots are counted correctly for Rare jewels, and corrupted or mirrored items show none.
+- Price check: a search that finds nothing says so, instead of looking as if it never ran.
+- Price check: the suggested minimum for a negative modifier no longer leaves out the item's own roll.
+- PoB panel: build notes are saved when a hotkey opens another panel while you are typing.
+- Passive tree: releasing a mouse press that began outside the tree no longer allocates or refunds passives.
+- Settings: the overlay opacity slider reaches 100% and the 94% default, and goes down to 45%.
+- Align Rail: stash rows can be marked Public with the keyboard (arrow keys to move, Space to toggle).
+- Offline demo: **Auto-Detect** for the league or account no longer breaks the page or asks you to sign in.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

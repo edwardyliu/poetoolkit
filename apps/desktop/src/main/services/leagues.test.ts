@@ -57,6 +57,17 @@ describe('syncAndAutoDetectLeague', () => {
     expect((t.sent()[0][1] as LeagueSyncPayload).economy?.league).toBe('current');
   });
 
+  it('sends settings changed during the price download, without the old league prices', async () => {
+    t.services.economy.refresh.mockImplementationOnce(async () => {
+      t.ctx.settings.update({ league: 'Standard' });
+      return { league: 'Hardcore' } as never;
+    });
+    const payload = await syncAndAutoDetectLeague(t.ctx);
+    expect(payload.settings.league).toBe('Standard');
+    expect(payload.economy).toBeUndefined();
+    expect(t.sent()).toEqual([['event:leagueSync', payload]]);
+  });
+
   it('applies the detected league when forced even if auto-detect is off', async () => {
     t.ctx.settings.update({ autoDetectLeague: false });
     const payload = await syncAndAutoDetectLeague(t.ctx, true);

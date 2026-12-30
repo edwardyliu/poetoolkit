@@ -173,7 +173,10 @@ export function analyzeItemAffixes(item: ParsedItem): AffixValuationSummary {
     new Set(explicitMods.filter((m) => m.affixType === type).map(affixKey)).size;
   const prefixCount = countAffixes('prefix');
   const suffixCount = countAffixes('suffix');
-  const maxSlots = item.rarity === 'Magic' ? 1 : item.rarity === 'Rare' ? 3 : 0;
+  const rareSlots = item.itemClass.toLowerCase() === 'jewels' ? 2 : 3;
+  // Corrupted and mirrored items can no longer be crafted
+  const locked = item.corrupted || item.mirrored;
+  const maxSlots = locked ? 0 : item.rarity === 'Magic' ? 1 : item.rarity === 'Rare' ? rareSlots : 0;
 
   // Only claim known open slots if Ctrl+Alt+C affix types were parsed (or total explicits < max)
   const knownTypes = prefixCount + suffixCount > 0;
