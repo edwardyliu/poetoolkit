@@ -6,6 +6,7 @@ import {
   parsePoE2Item,
   POE2_SAMPLE_ITEMS,
   type AppSettings,
+  type ParsedItem,
 } from '@poetoolkit/core';
 import { mount, unmountAll } from '../testing/mount.js';
 import { useToolkitStore as store } from '../store/useToolkitStore.js';
@@ -210,6 +211,32 @@ it('drops the listings of the previous league and keeps the chosen filters', asy
   expect(checked()).toEqual(chosen);
   expect(api.searchTrade2).toHaveBeenCalledTimes(1);
   expect(store.getState().parsedItemResult).toMatchObject({ links });
+});
+
+it.each([
+  [true, {}, 'No listings match'],
+  [false, {}, 'No listings match'],
+  [true, { error: 'HTTP 500' }, 'HTTP 500'],
+  [false, { error: 'HTTP 500' }, 'HTTP 500'],
+  [true, { requiresBrowserAuth: true }, 'Sign in once'],
+  [false, { requiresBrowserAuth: true }, 'Login Required'],
+])('explains a search without listings (compact: %s, %o)', async (compactOverlay, result, message) => {
+  api.searchTrade2.mockResolvedValue({ listings: [], total: 0, ...result });
+  store.setState({ parsedItemResult: first });
+  const view = mount(<PriceCheckPanel compactOverlay={compactOverlay} />);
+  expect(view.text()).not.toContain(message);
+  const search = view.all().find((n) => n.type === 'button' && /Search|Live/.test(String(n.children)))!;
+  (search.props.onClick as () => void)();
+  await view.settle();
+  expect(view.text()).toContain(message);
+  expect(view.text().includes('No listings match')).toBe(message === 'No listings match');
+});
+
+it.each([[-15, -18], [-10, -12], [40, 34]])('includes a roll of %i in its default minimum', (value, min) => {
+  const item = { ...(first as { item: ParsedItem }).item };
+  item.mods = [{ ...item.mods[0], displayText: 'Roll', values: [{ value }] }];
+  store.setState({ parsedItemResult: { item } as never });
+  expect(mount(<PriceCheckPanel />).get('Minimum for Roll').props.value).toBe(min);
 });
 
 // ---- Regex presets ----
