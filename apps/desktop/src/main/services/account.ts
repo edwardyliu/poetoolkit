@@ -114,6 +114,13 @@ export async function detectPoeAccountSilent(ctx: MainContext): Promise<AccountD
   };
 }
 
+const POE_ORIGIN = 'https://www.pathofexile.com';
+
+/** Whether a URL is GGG's `/my-account` page, which redirects to the signed-in user's own profile. */
+function isMyAccountUrl(url: string): boolean {
+  return URL.canParse(url) && new URL(url).origin === POE_ORIGIN && /^\/my-account\/?$/.test(new URL(url).pathname);
+}
+
 /** Options for {@link openPoeAuthWindow}. */
 export interface PoeAuthWindowOptions {
   /** Official `pathofexile.com` page to open. */
@@ -126,7 +133,8 @@ export interface PoeAuthWindowOptions {
 
 /**
  * Opens a visible official `pathofexile.com` window (for Trade2 auth or account detection) and
- * captures the signed-in `AccountName#1234` once login finishes. No anti-bot bypassing. If the
+ * captures the signed-in `AccountName#1234` once login finishes. No anti-bot bypassing. A profile
+ * page counts only when `/my-account` redirected to it: any other may be another player's. If the
  * page cannot be loaded (for example offline), the window is closed and a toast says so.
  *
  * @param ctx - Host context.
@@ -149,16 +157,18 @@ export async function openPoeAuthWindow(
   });
 
   let detected = false;
+  let viaMyAccount = false;
   const inspectAuthWindow = async () => {
     if (detected || authWin.isDestroyed()) return;
     try {
       const currentUrl = authWin.webContents.getURL();
-      let account = parseAccountNameFromPoeProfileUrl(currentUrl);
+      if (!currentUrl.startsWith(`${POE_ORIGIN}/`)) return;
+      let account = viaMyAccount ? parseAccountNameFromPoeProfileUrl(currentUrl) : null;
 
-      if (!account && currentUrl.startsWith('https://www.pathofexile.com/')) {
+      if (!account) {
         const headerHtml = (await authWin.webContents.executeJavaScript(
           `(() => {
-            const el = document.querySelector('.profile-link, #loggedInStatus');
+            const el = document.querySelector('#loggedInStatus');
             return el ? el.outerHTML : '';
           })()`,
         )) as string;
@@ -179,6 +189,12 @@ export async function openPoeAuthWindow(
     }
   };
 
+  authWin.webContents.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) viaMyAccount = isMyAccountUrl(url);
+  });
+  authWin.webContents.on('did-redirect-navigation', ({ url, isMainFrame }) => {
+    if (isMainFrame) viaMyAccount ||= isMyAccountUrl(url);
+  });
   authWin.webContents.on('did-navigate', () => void inspectAuthWindow());
   authWin.webContents.on('did-finish-load', () => void inspectAuthWindow());
 
