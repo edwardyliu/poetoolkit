@@ -1035,7 +1035,7 @@ function fallbackGemNameFromId(gameId: string): string {
   const leaf = gameId.split('/').pop() ?? gameId;
   const stripped = leaf.replace(/^(?:SkillGem|SupportGem|MetaGem)/i, '');
   const spaced = stripped.replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim();
-  return spaced || leaf || 'Unknown Gem';
+  return (spaced || leaf || 'Unknown Gem').slice(0, 120);
 }
 
 function synthesizeItemFromInGameSlot(
@@ -1061,10 +1061,12 @@ function synthesizeItemFromInGameSlot(
       .map((l) => l.trim())
       .filter((l) => l && l.toLowerCase() !== slot.unique_name!.trim().toLowerCase());
     const rawLines = ['Rarity: Unique', slot.unique_name.trim(), ...extraLines];
+    // The first line can be a modifier or a sentence instead of the base type
+    const firstLine = extraLines[0] ?? '';
     return {
       rawText: rawLines.join('\n'),
       name: slot.unique_name.trim(),
-      baseType: extraLines[0] ?? '',
+      baseType: /[+\d%.]/.test(firstLine) ? '' : firstLine.slice(0, 120),
       rarity: 'Unique',
     };
   }
@@ -1284,7 +1286,7 @@ export function importInGameBuildJsonToPob(
     const gems: PobGem[] = [
       {
         nameSpec: activeEntry?.name ?? fallbackGemNameFromId(skillId),
-        gemId: activeEntry?.gemId ?? skillId,
+        gemId: activeEntry?.gemId ?? skillId.slice(0, 200),
         variantId: activeEntry?.variantId,
         skillId: activeEntry?.grantedEffectId,
         level: activeLq.level,
@@ -1303,7 +1305,7 @@ export function importInGameBuildJsonToPob(
 
       gems.push({
         nameSpec: supEntry?.name ?? fallbackGemNameFromId(supId),
-        gemId: supEntry?.gemId ?? supId,
+        gemId: supEntry?.gemId ?? supId.slice(0, 200),
         variantId: supEntry?.variantId,
         skillId: supEntry?.grantedEffectId,
         level: supLq.level,

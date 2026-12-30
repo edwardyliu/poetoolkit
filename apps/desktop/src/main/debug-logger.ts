@@ -79,6 +79,11 @@ export function createDesktopDebugLogger(userDataDir: string): DesktopDebugLogge
     }
 
     logStream = fs.createWriteStream(logFilePath, { flags: 'a', encoding: 'utf8' });
+    // Opening and writing fail asynchronously, so the catch below never sees those errors.
+    logStream.on('error', () => {
+      if (logStream) console.warn('The debug log file cannot be written. Logging to the console only.');
+      logStream = null;
+    });
     logStream.write(
       `\n========== PoEToolkit session started ${new Date().toISOString()} (v${app.getVersion()}, electron ${process.versions.electron}, packaged=${app.isPackaged}) ==========\n`,
     );

@@ -695,11 +695,11 @@ const SLOT_PATTERNS: Array<{ match: RegExp; slots: string[] }> = [
   { match: /\bflasks?\b/i, slots: ['Flask 1', 'Flask 2'] },
   { match: /\b(?:shields?|quivers?|foci|focus|bucklers?)\b/i, slots: ['Weapon 2', 'Weapon 2 Swap'] },
   {
-    match: /\b(?:bows?|crossbows?|quarterstaves|staves|two\s*hand)\b/i,
+    match: /\b(?:bows?|crossbows?|quarterstaves|staves|two\s*hand|talismans?)\b/i,
     slots: ['Weapon 1', 'Weapon 1 Swap'],
   },
   {
-    match: /\b(?:wands?|sceptres?|one\s*hand|daggers?|claws?|maces?|swords?|axes?|spears?|flails?|talismans?)\b/i,
+    match: /\b(?:wands?|sceptres?|one\s*hand|daggers?|claws?|maces?|swords?|axes?|spears?|flails?)\b/i,
     slots: ['Weapon 1', 'Weapon 2'],
   },
 ];

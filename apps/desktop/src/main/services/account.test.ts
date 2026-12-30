@@ -46,7 +46,7 @@ async function visit(...urls: string[]): Promise<void> {
     listeners.get(i ? 'did-redirect-navigation' : 'did-start-navigation')!({ url, isMainFrame: true, isSameDocument: false }),
   );
   getURL.mockReturnValue(urls.at(-1)!);
-  listeners.get('did-navigate')!();
+  listeners.get('did-navigate')!({}, urls.at(-1)!);
   await new Promise((resolve) => setImmediate(resolve));
 }
 
@@ -63,6 +63,18 @@ it("takes a profile page as the user's own only when /my-account redirected to i
 
   await visit(`${poe}/login`, `${poe}/my-account`, `${poe}/account/view-profile/Exile-1234`);
   expect(saved()).toBe('Exile#1234');
+});
+
+it('shows the current host in the window title', async () => {
+  await openPoeAuthWindow(t.ctx, options);
+  const [win] = BrowserWindow.created;
+  const preventDefault = vi.fn();
+  win.listeners.get('page-title-updated')!({ preventDefault }, 'Path of Exile');
+  expect(preventDefault).toHaveBeenCalled();
+  await visit('https://www.pathofexile.com/login');
+  expect(win.setTitle).toHaveBeenLastCalledWith('www.pathofexile.com - Sign in');
+  await visit('https://example.org/login');
+  expect(win.setTitle).toHaveBeenLastCalledWith('example.org - Sign in');
 });
 
 it('reads the name on other pages only from the signed-in status element', async () => {

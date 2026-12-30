@@ -52,14 +52,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PoB passive tree: upstream mastery artwork placeholders (`isOnlyImage`) are no longer drawn as 435 allocatable phantom nodes, and pathing keeps the main tree and each ascendancy in separate point pools (main-tree clicks could previously path into an ascendancy).
 - PoB level-up guidance ignores party members' level-ups from `Client.txt` (the player's character is `trackedCharacterName`, or learned from the first level-up matching the active build's class), and character names are no longer written to the dev log.
 - The PoB clipboard observer only reads the clipboard while Path of Exile 2 is in front (or the interactive overlay is on it), never while the game is not running.
-- Deleting a saved PoB build only removes `.build` files that PoEToolkit synced itself. It could previously delete a file of the same name that you had saved in the game's `BuildPlanner` folder.
+- Deleting a saved PoB build only removes `.build` files that PoEToolkit synced itself, from the folder it wrote them to. It could previously delete a file of the same name that you had saved in the game's `BuildPlanner` folder.
 - **Create current profile** in the PoB migration guide keeps your target build active.
 - A PoB runtime update interrupted while starting (for example by a calculation) is retried instead of being recorded as a rejected release.
 - Starting PoEToolkit while it is already running shows the running copy instead of opening a second one with its own hotkeys and settings.
 - PoEToolkit shows an error message when it cannot start. A damaged local database is set aside as `poetoolkit.corrupt-<time>.sqlite` and replaced, with settings restored from their JSON copy.
 - Settings that fail validation are backed up, and only the invalid ones are reset to their defaults.
 - The pathofexile.com sign-in window closes with a message when the page cannot be loaded, and web pages can no longer use the camera, microphone, location, or notifications.
-- The Price Check hint names the hotkey you have set instead of always saying Ctrl+D.
+- The Price Check hints and the **Tree Overlay** tooltip name the hotkey you have set instead of always the default one.
 - Debug logs no longer contain your account name or the paths of the log and `Client.txt` files.
 - Trade searches and stash sync respect every GGG rate-limit window and any active cooldown, so quick repeated price checks no longer risk a long lockout. When the wait is long, the price check shows the remaining time instead of hanging, and a stalled connection no longer blocks later requests.
 - Prices no longer mix leagues when poe.ninja is unreachable after a league switch, a single failed poe.ninja category keeps its last known prices, and exchange rates are correct when poe.ninja lists prices in Divine or Chaos Orbs.
@@ -92,7 +92,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PoB panel: switching builds quickly always shows the last one you picked, and the migration guide no longer keeps an ascendancy of another class.
 - Zooming the passive tree no longer scrolls the panel around it, and screen readers announce the tree by name.
 - Price check: changing the league clears the old listings and updates the links and estimate, and automatic search runs once per captured item instead of each time the overlay opens.
-- Running from source: `npm run dev` works right after `npm install`.
+- Running from source: `npm run dev` works right after `npm install`. Its first start downloads Electron.
 - Exporting a shared PoB build with an oversized item line to a `.build` file no longer freezes the app.
 - Imported PoB builds keep the chosen skill mode, stages, weapon sets, gem corruption, Spectres and Beast companions, so their results match desktop PoB. Import a saved build again to restore them.
 - PoB migration guide: comparing two stages now lists their gem and gear changes, and gems you changed in the PoB panel are used.
@@ -118,10 +118,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Price check: a search that finds nothing says so, instead of looking as if it never ran.
 - Price check: the suggested minimum for a negative modifier no longer leaves out the item's own roll.
 - PoB panel: build notes are saved when a hotkey opens another panel while you are typing.
+- Syncing a PoB build no longer replaces a `.build` file that PoEToolkit did not write, such as the guide you imported it from. The build is saved as `<name> (PoEToolkit).build` instead.
+- PoB: when a sync of several stages fails part way, deleting the build now also removes the files it had already written.
+- PoB: `pobb.in` links that differ only in upper and lower case are no longer treated as the same build.
+- The pathofexile.com sign-in window shows the address of the current site in its title.
+- macOS: **Open Folder** in the PoB settings no longer starts an app when the `BuildPlanner` folder is set to one.
+- A debug log file that cannot be written no longer causes an error message. Logging continues in the console.
 - Passive tree: releasing a mouse press that began outside the tree no longer allocates or refunds passives.
 - Settings: the overlay opacity slider reaches 100% and the 94% default, and goes down to 45%.
 - Align Rail: stash rows can be marked Public with the keyboard (arrow keys to move, Space to toggle).
 - Offline demo: **Auto-Detect** for the league or account no longer breaks the page or asks you to sign in.
+- League detection reads only trade whispers and the game's own log lines, so a chat message such as "died in hardcore" no longer switches your league.
+- Importing an in-game `.build` file no longer fails when an unknown Unique has a long note or an unknown gem has a long ID.
+- PoB upgrade comparison: Talismans are no longer suggested for the off-hand slot, because they are two-handed.
+- Stash sync: a lost connection part-way keeps the items already downloaded. A partial sync no longer replaces a stored one with more items, never counts as up to date, and shows a warning instead of a success message.
+- PoB: changing the config, skills, stage or notes right after equipping an item no longer removes that item. Equipping also finishes without waiting for the calculation, and a message says when the calculation fails.
+- PoB: error messages no longer start with "Error invoking remote method".
+- PoB gear view: items with 0 quality no longer show a stray 0 next to the item level.
+- Price check: the minimum DPS that **Exact Base** adds to weapon searches is shown.
+- Wiki: the search box names the site that Enter opens.
+- Regex search: the setting that clears the Stash Rail arrows now says that any zone change clears them.
+- README: hotkeys are described correctly. They work in every program, not only in the game, and can be changed.
+- Plugin guide: the tutorial plugin keeps timing zones while you play, and its number setting can be typed into.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

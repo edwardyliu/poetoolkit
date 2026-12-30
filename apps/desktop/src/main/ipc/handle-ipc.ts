@@ -27,8 +27,13 @@ const QUIET_CHANNELS: ReadonlySet<string> = new Set([
   'storage:saveUiDraft',
 ]);
 
-/** Error text for the log. System error messages contain full local paths, so only their code is kept. */
-function errorForLog(err: unknown): string {
+/**
+ * Error text for the log. System error messages contain full local paths, so only their code is kept.
+ *
+ * @param err - The caught value.
+ * @returns Text without a local path.
+ */
+export function errorForLog(err: unknown): string {
   if (!(err instanceof Error)) return String(err);
   const { code, syscall } = err as NodeJS.ErrnoException;
   return code && syscall ? `${code} (${syscall})` : err.message;

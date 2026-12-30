@@ -61,6 +61,7 @@ import type {
   PobUpdatePassivesRequest,
 } from '../../../main/ipc-contract.js';
 import { logUiAction, setRendererDebugLogging } from '../lib/debug-log.js';
+import { errorMessage } from '../lib/utils.js';
 
 /** A transient notification shown in HUD and Companion modes. */
 export interface ToastNotice {
@@ -344,12 +345,13 @@ export interface ToolkitState {
    */
   pobCreateBuild: (params?: PobCreateBuildRequest) => Promise<boolean>;
   /**
-   * Saves and optionally recalculates a modified PoB 2 build document. The edit is applied to the
-   * local active build first, so base `doc` on the current `pobActiveBuild` of the store. Returns
-   * `true` when it saved without a warning, so callers do not replace a warning with their own toast.
+   * Saves and optionally recalculates a modified PoB 2 build document. Pass a function to edit the
+   * build on screen: it runs on the newest version, after any equip or tree edit Main is still
+   * saving. The result is shown at once. Returns `true` when it saved without a warning, so callers
+   * do not replace a warning with their own toast.
    */
   pobSaveBuild: (
-    doc: PobBuildDocument,
+    build: PobBuildDocument | ((current: PobBuildDocument) => PobBuildDocument),
     options?: { setActive?: boolean; recalculate?: boolean },
   ) => Promise<boolean>;
   /** Switches the active PoB 2 build. */
@@ -447,6 +449,36 @@ async function resyncPobBuild(seq: number, buildId: string | undefined): Promise
   ) {
     useToolkitStore.setState({ pobActiveBuild: active.doc, pobActiveSummary: active.summary });
   }
+}
+
+/** Equips and tree edits that Main has not answered yet. Main applies these to its own saved build. */
+const pobMainEdits = new Set<Promise<boolean>>();
+
+/** Sends an equip or tree edit to Main and shows the build it returns. Returns `true` on success. */
+function runPobMainEdit(
+  request: () => Promise<PobBuildMutationResult>,
+  buildId: string | undefined,
+  failure: string,
+): Promise<boolean> {
+  const seq = ++pobEditSeq;
+  pobEditsInFlight++;
+  const run = async () => {
+    try {
+      const res = await request();
+      useToolkitStore.setState((state) => applyPobEdit(state, res, seq));
+      return true;
+    } catch (err) {
+      useToolkitStore.getState().showToast(errorMessage(err, failure), 'warn');
+      await resyncPobBuild(seq, buildId);
+      return false;
+    } finally {
+      pobEditsInFlight--;
+      pobMainEdits.delete(edit);
+    }
+  };
+  const edit: Promise<boolean> = run();
+  pobMainEdits.add(edit);
+  return edit;
 }
 
 /** Rebuilds the links and prices of the item on screen for the current league. */
@@ -711,6 +743,9 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
           pobBuilds: payload.builds,
         };
       });
+      if (payload.calculationError) {
+        get().showToast(`Saved, but the build could not be calculated: ${payload.calculationError}`, 'warn');
+      }
       void get().refreshDbStats();
     });
 
@@ -1016,7 +1051,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
         dbStats: refreshed.dbStats,
         stashSyncing: false,
       });
-      if (snapshot.error && snapshot.items.length === 0) {
+      if (snapshot.error) {
         get().showToast(snapshot.error, 'warn');
       } else if (snapshot.items.length === 0) {
         get().showToast(
@@ -1155,7 +1190,10 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   captureClipboardItem: async () => {
     const res = await window.poetoolkit.captureClipboardItem();
     if (!res.item) {
-      get().showToast('No PoE 2 item in clipboard — hover an item in-game and press Ctrl+D.', 'warn');
+      get().showToast(
+        `No PoE 2 item in clipboard — hover an item in-game and press ${get().settings.hotkeys.priceCheck || 'the Price Check hotkey'}.`,
+        'warn',
+      );
       return;
     }
     set({ parsedItemResult: res, activeTab: 'price-check' });
@@ -1193,7 +1231,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       set({ pobTreeGraph: graph, pobTreeLoading: false, pobTreeError: null });
       return graph;
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to load PoE 2 passive tree data.';
+      const message = errorMessage(err, 'Unable to load PoE 2 passive tree data.');
       set({ pobTreeLoading: false, pobTreeError: message });
       get().showToast(message, 'warn');
       return null;
@@ -1210,14 +1248,29 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       get().showToast(`Created build "${res.doc.name}"`, 'success');
       return true;
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Failed to create build.', 'warn');
+      get().showToast(errorMessage(err, 'Failed to create build.'), 'warn');
       return false;
     } finally {
       set({ pobBusy: false });
     }
   },
 
-  pobSaveBuild: async (doc, options) => {
+  pobSaveBuild: async (build, options) => {
+    const id = get().pobActiveBuild?.id;
+    // A save sends the whole document, so one without the item of an unanswered equip would drop
+    // that item. Main answers these edits before it calculates, so the wait is short.
+    while (pobMainEdits.size > 0) await Promise.all(pobMainEdits);
+    let doc: PobBuildDocument;
+    if (typeof build === 'function') {
+      if (!id) return false;
+      const shown = get().pobActiveBuild;
+      const current =
+        shown?.id === id ? shown : (await window.poetoolkit.pobGetBuild(id).catch(() => null))?.doc;
+      if (!current) return false;
+      doc = build(current);
+    } else {
+      doc = build;
+    }
     const seq = ++pobEditSeq;
     pobEditsInFlight++;
     // Optimistic: an edit made before Main answers builds on this one instead of dropping it.
@@ -1234,7 +1287,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       }
       return true;
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Failed to save build.', 'warn');
+      get().showToast(errorMessage(err, 'Failed to save build.'), 'warn');
       await resyncPobBuild(seq, doc.id);
       return false;
     } finally {
@@ -1250,7 +1303,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       const res = await window.poetoolkit.pobSetActiveBuild(id);
       set(applyPobSwitch(res, seq));
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Failed to switch active build.', 'warn');
+      get().showToast(errorMessage(err, 'Failed to switch active build.'), 'warn');
     } finally {
       set({ pobBusy: false });
     }
@@ -1264,7 +1317,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       set(applyPobSwitch(res, seq));
       get().showToast(`Cloned build "${res.doc.name}"`, 'success');
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Failed to clone build.', 'warn');
+      get().showToast(errorMessage(err, 'Failed to clone build.'), 'warn');
     } finally {
       set({ pobBusy: false });
     }
@@ -1289,7 +1342,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
         'info',
       );
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Failed to delete build.', 'warn');
+      get().showToast(errorMessage(err, 'Failed to delete build.'), 'warn');
     } finally {
       set({ pobBusy: false });
     }
@@ -1309,7 +1362,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       );
       return true;
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Failed to import PoB build.', 'warn');
+      get().showToast(errorMessage(err, 'Failed to import PoB build.'), 'warn');
       return false;
     } finally {
       set({ pobBusy: false });
@@ -1331,7 +1384,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       );
       return true;
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Failed to import build file.', 'warn');
+      get().showToast(errorMessage(err, 'Failed to import build file.'), 'warn');
       return false;
     } finally {
       set({ pobBusy: false });
@@ -1353,7 +1406,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       );
       return true;
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Failed to import .build file.', 'warn');
+      get().showToast(errorMessage(err, 'Failed to import .build file.'), 'warn');
       return false;
     } finally {
       set({ pobBusy: false });
@@ -1379,7 +1432,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       );
       return res.payload;
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Failed to export build.', 'warn');
+      get().showToast(errorMessage(err, 'Failed to export build.'), 'warn');
       return null;
     } finally {
       set({ pobBusy: false });
@@ -1395,7 +1448,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
         get().showToast(res.error ?? 'Failed to save XML file.', 'warn');
       }
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Failed to save XML file.', 'warn');
+      get().showToast(errorMessage(err, 'Failed to save XML file.'), 'warn');
     }
   },
 
@@ -1418,7 +1471,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
         get().showToast(res.error ?? 'Failed to save .build file.', 'warn');
       }
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Failed to save .build file.', 'warn');
+      get().showToast(errorMessage(err, 'Failed to save .build file.'), 'warn');
     } finally {
       set({ pobBusy: false });
     }
@@ -1439,10 +1492,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       );
       return res;
     } catch (err) {
-      get().showToast(
-        err instanceof Error ? err.message : 'Failed to sync to PoE 2 BuildPlanner.',
-        'warn',
-      );
+      get().showToast(errorMessage(err, 'Failed to sync to PoE 2 BuildPlanner.'), 'warn');
       return null;
     } finally {
       set({ pobBusy: false });
@@ -1457,67 +1507,47 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
         set({ pobActiveSummary: res.summary });
       }
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Calculation failed.', 'warn');
+      get().showToast(errorMessage(err, 'Calculation failed.'), 'warn');
     } finally {
       set({ pobBusy: false });
     }
   },
 
   pobEquipItem: async (params) => {
-    const seq = ++pobEditSeq;
-    pobEditsInFlight++;
     set({ pobBusy: true });
-    try {
-      const res = await window.poetoolkit.pobEquipItem(params);
-      set((state) => applyPobEdit(state, res, seq));
-      get().showToast(`Equipped item to ${params.slot}`, 'success');
-      return true;
-    } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Failed to equip item.', 'warn');
-      return false;
-    } finally {
-      pobEditsInFlight--;
-      set({ pobBusy: false });
-    }
+    const ok = await runPobMainEdit(
+      () => window.poetoolkit.pobEquipItem(params),
+      params.buildId,
+      'Failed to equip item.',
+    );
+    if (ok) get().showToast(`Equipped item to ${params.slot}`, 'success');
+    set({ pobBusy: false });
+    return ok;
   },
 
   pobEquipClipboardItem: async (slot) => {
-    const seq = ++pobEditSeq;
-    pobEditsInFlight++;
     set({ pobBusy: true });
-    try {
-      const res = await window.poetoolkit.pobEquipClipboardItem({
-        buildId: get().pobActiveBuild?.id,
-        slot,
-      });
-      set((state) => applyPobEdit(state, res, seq));
+    const buildId = get().pobActiveBuild?.id;
+    const ok = await runPobMainEdit(
+      () => window.poetoolkit.pobEquipClipboardItem({ buildId, slot }),
+      buildId,
+      'Unable to equip clipboard item.',
+    );
+    if (ok) {
       get().showToast(
         slot ? `Equipped clipboard item into ${slot}` : 'Equipped clipboard item into build',
         'success',
       );
-    } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Unable to equip clipboard item.', 'warn');
-    } finally {
-      pobEditsInFlight--;
-      set({ pobBusy: false });
     }
+    set({ pobBusy: false });
   },
 
-  pobUpdatePassives: async (params) => {
-    const seq = ++pobEditSeq;
-    pobEditsInFlight++;
-    try {
-      const res = await window.poetoolkit.pobUpdatePassives(params);
-      set((state) => applyPobEdit(state, res, seq));
-      return true;
-    } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Failed to update passives.', 'warn');
-      await resyncPobBuild(seq, params.buildId);
-      return false;
-    } finally {
-      pobEditsInFlight--;
-    }
-  },
+  pobUpdatePassives: (params) =>
+    runPobMainEdit(
+      () => window.poetoolkit.pobUpdatePassives(params),
+      params.buildId,
+      'Failed to update passives.',
+    ),
 
   pobEditPassiveTree: (buildId, edit) => {
     const current = get().pobActiveBuild;
@@ -1547,7 +1577,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
         get().showToast(status.error ?? 'PoB runtime update check failed.', 'warn');
       }
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'PoB update check failed.', 'warn');
+      get().showToast(errorMessage(err, 'PoB update check failed.'), 'warn');
     }
   },
 
@@ -1572,7 +1602,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
         get().showToast(status.error ?? 'PoB runtime update failed.', 'warn');
       }
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'PoB runtime update failed.', 'warn');
+      get().showToast(errorMessage(err, 'PoB runtime update failed.'), 'warn');
     }
   },
 
@@ -1595,7 +1625,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
         get().showToast(status.error ?? 'Rollback failed.', 'warn');
       }
     } catch (err) {
-      get().showToast(err instanceof Error ? err.message : 'Rollback failed.', 'warn');
+      get().showToast(errorMessage(err, 'Rollback failed.'), 'warn');
     }
   },
 }));

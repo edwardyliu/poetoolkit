@@ -40,7 +40,7 @@ import {
   type PobSkillGroup,
 } from '@poetoolkit/core';
 import { useToolkitStore } from '../../store/useToolkitStore.js';
-import { cn, getRarityStyles } from '../../lib/utils.js';
+import { cn, errorMessage, getRarityStyles } from '../../lib/utils.js';
 import type { RendererPluginPanelProps } from '../../plugins/types.js';
 import { DraftInput, LevelInput } from '../DraftInput.js';
 import { PassiveTreeCanvas } from './PassiveTreeCanvas.js';
@@ -107,6 +107,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
     pobUpdatePassives,
     pobEditPassiveTree,
     showToast,
+    settings: { hotkeys: { pobTreeOverlay: treeHotkey } },
   } = useToolkitStore();
 
   const [subTab, setSubTab] = useState<PobSubTab>('gear');
@@ -251,19 +252,20 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
   };
 
   // Edits start from the store's current document, so quick successive ones build on each other.
-  const saveBuildEdit = async (edit: (doc: PobBuildDocument) => PobBuildDocument) => {
-    const doc = useToolkitStore.getState().pobActiveBuild;
-    return doc ? pobSaveBuild(edit(doc), { recalculate: true }) : false;
-  };
+  const saveBuildEdit = (edit: (doc: PobBuildDocument) => PobBuildDocument) =>
+    pobSaveBuild(edit, { recalculate: true });
 
   // Notes can be saved after another build became active, so they name the build they belong to.
   const saveNotes = async (buildId: string, notes: string) => {
     const active = useToolkitStore.getState().pobActiveBuild;
-    const doc =
-      active?.id === buildId
-        ? active
-        : (await window.poetoolkit.pobGetBuild(buildId).catch(() => null))?.doc;
-    if (doc && doc.notes !== notes) await pobSaveBuild({ ...doc, notes }, { recalculate: false });
+    const onScreen = active?.id === buildId;
+    const doc = onScreen
+      ? active
+      : (await window.poetoolkit.pobGetBuild(buildId).catch(() => null))?.doc;
+    if (!doc || doc.notes === notes) return;
+    await pobSaveBuild(onScreen ? (current) => ({ ...current, notes }) : { ...doc, notes }, {
+      recalculate: false,
+    });
   };
 
   const handleUnequipSlot = async (slot: string) => {
@@ -342,7 +344,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
   };
 
   const showSnapshotError = (err: unknown) =>
-    showToast(err instanceof Error ? err.message : 'Snapshot action failed.', 'warn');
+    showToast(errorMessage(err, 'Snapshot action failed.'), 'warn');
 
   const addSnapshot = (snap: PobBuildSnapshotRecord) => {
     if (snap.buildId === useToolkitStore.getState().pobActiveBuild?.id) {
@@ -641,7 +643,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
             type="button"
             onClick={() => setPobTreeOverlayOpen(true)}
             className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
-            title="Launch full-viewport translucent Passive Tree Overlay (Ctrl+Shift+T)" {...desktopOnly}
+            title={`Launch full-viewport translucent Passive Tree Overlay${treeHotkey && ` (${treeHotkey})`}`} {...desktopOnly}
           >
             <Maximize2 className="h-3 w-3" />
             Tree Overlay
@@ -1101,14 +1103,14 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                               <span className="text-[9px] font-bold uppercase tracking-wider text-zinc-500">
                                 {slot}
                               </span>
-                              {parsed?.itemLevel && (
+                              {parsed?.itemLevel ? (
                                 <span className="rounded bg-obsidian-950 px-1 py-px font-mono text-[9px] text-zinc-400">
                                   iLvl {parsed.itemLevel}
                                 </span>
-                              )}
-                              {parsed?.quality && parsed.quality > 0 && (
+                              ) : null}
+                              {(parsed?.quality ?? 0) > 0 && (
                                 <span className="rounded bg-obsidian-950 px-1 py-px font-mono text-[9px] text-sky-300">
-                                  Q{parsed.quality}%
+                                  Q{parsed?.quality}%
                                 </span>
                               )}
                               {parsed?.corrupted && (

@@ -125,7 +125,7 @@ function isMyAccountUrl(url: string): boolean {
 export interface PoeAuthWindowOptions {
   /** Official `pathofexile.com` page to open. */
   url: string;
-  /** Window title. */
+  /** Window title, shown after the host of the current page. */
   title: string;
   /** Close the window shortly after the account name has been captured. */
   autoCloseOnAccountDetect: boolean;
@@ -135,7 +135,8 @@ export interface PoeAuthWindowOptions {
  * Opens a visible official `pathofexile.com` window (for Trade2 auth or account detection) and
  * captures the signed-in `AccountName#1234` once login finishes. No anti-bot bypassing. A profile
  * page counts only when `/my-account` redirected to it: any other may be another player's. If the
- * page cannot be loaded (for example offline), the window is closed and a toast says so.
+ * page cannot be loaded (for example offline), the window is closed and a toast says so. The window
+ * has no address bar, so its title starts with the current host.
  *
  * @param ctx - Host context.
  * @param options - Page, title, and auto-close behaviour.
@@ -195,7 +196,13 @@ export async function openPoeAuthWindow(
   authWin.webContents.on('did-redirect-navigation', ({ url, isMainFrame }) => {
     if (isMainFrame) viaMyAccount ||= isMyAccountUrl(url);
   });
-  authWin.webContents.on('did-navigate', () => void inspectAuthWindow());
+  // Otherwise the page's own title would replace the host.
+  authWin.on('page-title-updated', (ev) => ev.preventDefault());
+  authWin.webContents.on('did-navigate', (_ev, url) => {
+    const host = URL.canParse(url) ? new URL(url).host : '';
+    authWin.setTitle(host ? `${host} - ${options.title}` : options.title);
+    void inspectAuthWindow();
+  });
   authWin.webContents.on('did-finish-load', () => void inspectAuthWindow());
 
   try {
