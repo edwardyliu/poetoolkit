@@ -73,6 +73,7 @@ A plugin can ask Main to open its panel when one of these events arrives by decl
 `autoOpenTriggers` in its manifest ({js:obj}`PluginAutoOpenTrigger`). Main resolves the first
 matching trigger with {js:obj}`findAutoOpenTrigger`, only while the overlay is attached in
 `hud-passthrough` mode, and then sends `event:hotkeyTriggered` for that plugin's `hotkeyAction`.
+`vendor-interaction` triggers also need the last zone read from `Client.txt` to be a town or hideout.
 The built-in `regex-builder` plugin uses this to open in Vendor mode on `vendor-interaction`.
 
 ## Hotkey actions

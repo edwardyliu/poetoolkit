@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { createBlankPobBuild, createDefaultPluginRegistry, type PobBuildDocument } from '@poetoolkit/core';
 import { mount, unmountAll } from '../../testing/mount.js';
 import { useToolkitStore as store } from '../../store/useToolkitStore.js';
+import { ItemUpgradeDeltaCard } from './ItemUpgradeDeltaCard.js';
 import { NextPassiveNodesHud } from './NextPassiveNodesHud.js';
 import { PassiveTreeOverlay } from './PassiveTreeOverlay.js';
 import { PobMigrationGuide } from './PobMigrationGuide.js';
@@ -293,6 +294,29 @@ it('keeps the passive nodes HUD hidden after the overlay was open', () => {
   view.click('Hide Next Passive Nodes HUD');
   view.unmount();
   expect(mount(<NextPassiveNodesHud />).query('Hide Next Passive Nodes HUD')).toBeUndefined();
+});
+
+it('keeps the mouse on the HUD when the cursor jumps there from the upgrade card', () => {
+  show(staged);
+  store.setState({
+    overlayStatus: { ...store.getState().overlayStatus, mode: 'hud-passthrough' },
+    pobItemDelta: {
+      buildId: 'a', buildName: 'A', itemName: 'Lid', itemBaseType: 'Iron Cap', itemRarity: 'Rare', bestSlot: 'Helmet',
+      comparisons: [{ slot: 'Helmet', delta: { unmetRequirements: [] } }],
+    } as never,
+  });
+  const at = (top: number) => ({ div: { getBoundingClientRect: () => ({ left: 0, right: 300, top, bottom: top + 100, width: 300, height: 100 }) } });
+  mount(<NextPassiveNodesHud />, at(300));
+  mount(<ItemUpgradeDeltaCard />, at(0));
+  const move = (clientY: number) => {
+    for (const [type, listener] of vi.mocked(window.addEventListener).mock.calls) {
+      if (type === 'mousemove') (listener as (ev: unknown) => void)({ clientX: 10, clientY });
+    }
+    return api.setOverlayMousePassthrough.mock.lastCall?.[0];
+  };
+  expect(move(50)).toBe(false);
+  expect(move(350)).toBe(false);
+  expect(move(200)).toBe(true);
 });
 
 it.each([

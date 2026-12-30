@@ -41,6 +41,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 - Hotkeys that open the overlay give it keyboard focus, so you can type right away.
+- Moving the cursor quickly from one HUD widget to another no longer makes the second one ignore clicks.
 - Hotkeys can use punctuation and Shift+number keys, and the recorder refuses keys that would never fire or would fire while you type.
 - Price checks and search pastes put a copied image or file back on the clipboard.
 - Search text sent to the game is limited to the 250 characters its search box accepts, and two quick sends can no longer mix.

@@ -96,6 +96,7 @@ The {js:obj}`PluginManifest` fields that matter most:
   `gameLogEvent`; its optional `configToggle` names a boolean field of the plugin's config that
   must be `true`, and its `panelParams` are added to the `event:hotkeyTriggered` payload. A
   trigger needs a `hotkeyAction`, since the panel opens as if its hotkey were pressed.
+  `vendor-interaction` triggers fire only in towns and hideouts.
 
 The hooks are all optional and may be `async`:
 
