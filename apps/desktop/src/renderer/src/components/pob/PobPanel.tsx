@@ -1469,7 +1469,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                       aria-label="Enemy boss type"
                       value={pobActiveBuild.config.enemyIsBoss}
                       onChange={(e) => {
-                        const enemyIsBoss = e.target.value as 'None' | 'Boss' | 'Pinnacle';
+                        const enemyIsBoss = e.target.value as 'None' | 'Boss' | 'Pinnacle' | 'Uber';
                         void saveBuildEdit((doc) => ({ ...doc, config: { ...doc.config, enemyIsBoss } }));
                       }}
                       className="w-full rounded-lg border border-zinc-700 bg-obsidian-950 px-2.5 py-1.5 text-xs text-zinc-100"
@@ -1477,6 +1477,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                       <option value="None">Standard Monster</option>
                       <option value="Boss">Map / Act Boss</option>
                       <option value="Pinnacle">Pinnacle Boss</option>
+                      <option value="Uber">Uber Pinnacle Boss</option>
                     </select>
                   </div>
 

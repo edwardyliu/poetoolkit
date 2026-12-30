@@ -11,6 +11,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   parsePobXml,
+  restoreLegacyPobEnemy,
   PobBuildDocumentSchema,
   type IndexedStashItem,
   type PobBuildDocument,
@@ -849,7 +850,7 @@ export class LocalSqliteStore {
     let doc: PobBuildDocument | null = null;
     try {
       const parsed = PobBuildDocumentSchema.safeParse(JSON.parse(row.doc_json));
-      if (parsed.success) doc = parsed.data;
+      if (parsed.success) doc = restoreLegacyPobEnemy(parsed.data, row.xml_text);
     } catch {
       doc = null;
     }

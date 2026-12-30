@@ -395,4 +395,15 @@ describe('LocalSqliteStore', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('shows builds saved without an enemy preset as the Pinnacle boss they were calculated against', () => {
+    const store = new LocalSqliteStore(':memory:');
+    const build = createBlankPobBuild({ id: 'legacy' });
+    const xml = serializePobXml(build);
+    store.savePobBuild(build, xml.replace(/.*enemyIsBoss.*\n/, ''));
+    expect(store.getPobBuild('legacy')?.doc.config.enemyIsBoss).toBe('Pinnacle');
+    store.savePobBuild(build, xml);
+    expect(store.getPobBuild('legacy')?.doc.config.enemyIsBoss).toBe('None');
+    store.close();
+  });
 });
