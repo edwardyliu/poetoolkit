@@ -624,9 +624,16 @@ export class Trade2Client {
     const equipmentFilters: Record<string, unknown> = {};
 
     if (item.rarity === 'Unique' && item.name) {
-      query.name = item.name;
-      if (resolved.baseType && resolved.baseType !== item.name && (!this.itemsLoaded || resolved.verified)) {
+      // An unidentified Unique shows only its base type, so its own name is unknown
+      if (!item.unidentified) query.name = item.name;
+      if (
+        resolved.baseType &&
+        (item.unidentified || resolved.baseType !== item.name) &&
+        (!this.itemsLoaded || resolved.verified)
+      ) {
         query.type = resolved.baseType;
+      } else if (item.unidentified && resolved.category) {
+        typeFilters.category = { option: resolved.category };
       }
       typeFilters.rarity = { option: 'unique' };
     } else if (item.rarity === 'Currency' || item.rarity === 'Gem') {
