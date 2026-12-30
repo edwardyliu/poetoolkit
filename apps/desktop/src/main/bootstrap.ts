@@ -11,6 +11,7 @@ import path from 'node:path';
 import { app, clipboard, dialog, globalShortcut, protocol, screen, session, type BrowserWindow } from 'electron';
 import {
   createDefaultPluginRegistry,
+  GggDynamicRateLimiter,
   POB_PLUGIN,
   Poe2WikiClient,
   PoeNinjaEconomyService,
@@ -256,10 +257,12 @@ export async function bootstrap(resources: MainResources): Promise<void> {
     sendToRenderer(windowRef, 'event:pluginsChanged', snapshots);
   });
 
+  // GGG counts price checks and stash sync together, per IP address.
+  const gggRateLimiter = new GggDynamicRateLimiter();
   const services: MainServices = {
     economy: new PoeNinjaEconomyService(electronNetFetch),
-    trade: new Trade2Client(electronNetFetch),
-    stash: new Trade2PublicStashProvider(electronNetFetch),
+    trade: new Trade2Client(electronNetFetch, gggRateLimiter),
+    stash: new Trade2PublicStashProvider(electronNetFetch, gggRateLimiter),
     wiki: new Poe2WikiClient(electronNetFetch),
     updater: new DesktopUpdateManager(
       userDataDir,

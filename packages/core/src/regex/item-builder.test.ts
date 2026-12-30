@@ -24,11 +24,17 @@ describe('Item & Stat Regex Builder', () => {
   it('keeps broad slot filters to their own slot', () => {
     const matches = (slot: string, text: string) =>
       testPoE2RegexMatch(compileItemSearchRegex({ baseItems: [slot], selectedStats: [] }).regex, text).matched;
+    const armourBases = [
+      'Vagabond', 'Dastard', 'Overclad', 'Explorer', 'Wanderer', 'Trailblazer', 'Gladiator', 'Heroic', 'Knight', 'Rogue',
+      'Scoundrel',
+    ].map((name) => `${name} Armour`);
+    const armourMods = '+20 to Armour\n10% increased Armour\nBreak Armour equal to 5% of Armour\nGrants Skill: Level 9 Arctic Armour';
     const cases: Array<[slot: string, own: string[], other: string]> = [
       ['Any Bow', ['Dualstring Bow', 'Expert Shortbow'], 'Bombard Crossbow'],
       ['Any Staff', ['Gelid Staff'], 'Gothic Quarterstaff'],
       ['Any Ring', ['Breach Ring'], 'Dualstring Bow'],
-      ['Any Body Armour', ['Vagabond Armour', 'Raider Plate'], 'Ringmail Gauntlets\nArmour: 40'],
+      ['Any Body Armour', [...armourBases, 'Raider Plate'], `Iron Mitts\nArmour: 40\n${armourMods}`],
+      ['Any Shield / Buckler', ['Painted Tower Shield', 'Ancient Buckler', 'Crude Targe'], 'Silk Hood\nEnergy Shield: 80\n+40 to maximum Energy Shield'],
     ];
     for (const [slot, own, other] of cases) {
       for (const base of own) expect(matches(slot, `Rarity: Normal\n${base}`), base).toBe(true);

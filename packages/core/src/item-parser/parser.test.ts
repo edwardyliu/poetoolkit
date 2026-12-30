@@ -302,4 +302,17 @@ Item Level: 80`)!;
     expect(item.quality).toBe(20);
     expect(item.mods.map((m) => m.displayText)).toEqual(['+50 to maximum Life']);
   });
+
+  it('reads the name of an item the character cannot use', () => {
+    const warning = 'You cannot use this item. Its stats will be ignored';
+    const rest = 'Physical Damage: 10-20\nAttacks per Second: 1.2\n--------\nItem Level: 80\n--------\n+3 to Level of all Projectile Skills';
+    const text = (head: string) => `Item Class: Bows\nRarity: Rare\n${head}Doom Fletch\nDualstring Bow\n--------\n${rest}`;
+    const unusable = parsePoE2Item(text(`${warning}\n--------\n`))!;
+    expect(unusable).toMatchObject({ name: 'Doom Fletch', baseType: 'Dualstring Bow', itemLevel: 80 });
+    expect({ ...unusable, rawText: '' }).toEqual({ ...parsePoE2Item(text(''))!, rawText: '' });
+
+    // A warning below the name must not pull the next section into the header
+    const below = parsePoE2Item(text('').replace('Dualstring Bow\n', `Dualstring Bow\n${warning}\n`))!;
+    expect({ ...below, rawText: '' }).toEqual({ ...unusable, rawText: '' });
+  });
 });

@@ -231,6 +231,9 @@ export function StashRailCalibrator() {
     paintValue?: boolean;
   } | null>(null);
 
+  // Row with the grid's single tab stop; the arrow keys move it.
+  const [focusRow, setFocusRow] = useState(0);
+
   const publicRowSet = useMemo(() => new Set(draftPublicRows), [draftPublicRows]);
 
   // 1-to-1 live zip: sorted Public rows <-> ordered Public tabs
@@ -299,6 +302,18 @@ export function StashRailCalibrator() {
     if (state?.mode === 'paint' && typeof state.paintValue === 'boolean') {
       setRowPublicState(absRow, state.paintValue);
     }
+  };
+
+  const onRowKeyDown = (ev: React.KeyboardEvent<HTMLElement>, idx: number, absRow: number) => {
+    if (ev.key === ' ' || ev.key === 'Enter') {
+      setRowPublicState(absRow, !publicRowSet.has(absRow));
+    } else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
+      const next = ev.currentTarget.parentElement?.children[idx + (ev.key === 'ArrowUp' ? -1 : 1)];
+      (next as HTMLElement | undefined)?.focus();
+    } else {
+      return;
+    }
+    ev.preventDefault();
   };
 
   const onPointerMove = (ev: React.PointerEvent) => {
@@ -414,7 +429,7 @@ export function StashRailCalibrator() {
         </div>
 
         {/* Click or Drag-to-Toggle Public vs Non-Public Rows */}
-        <div className="flex h-full flex-col overflow-hidden">
+        <div role="group" aria-label="Public stash rows" className="flex h-full flex-col overflow-hidden">
           {Array.from({ length: draft.maxVisibleRows }).map((_, idx) => {
             const absRow = idx + stashRailScrollOffset;
             const slot = rowToPublicTab.get(absRow);
@@ -423,6 +438,12 @@ export function StashRailCalibrator() {
             return (
               <div
                 key={idx}
+                role="checkbox"
+                aria-checked={isPublic}
+                aria-label={`Stash row ${absRow + 1}${slot?.name ? `, ${slot.name}` : ''}`}
+                tabIndex={idx === Math.min(focusRow, draft.maxVisibleRows - 1) ? 0 : -1}
+                onFocus={() => setFocusRow(idx)}
+                onKeyDown={(e) => onRowKeyDown(e, idx, absRow)}
                 onPointerDown={(e) => startPaintRow(e, absRow)}
                 onPointerEnter={() => onRowPointerEnter(absRow)}
                 title={

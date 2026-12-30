@@ -651,7 +651,7 @@ export class Trade2PublicStashProvider implements IStashIndexProvider {
     this.rateLimiter = rateLimiter ?? new GggDynamicRateLimiter({ safetyBufferMs: 180 });
   }
 
-  /** Returns the live rate-limit state of this provider. */
+  /** Returns the live rate-limit state, including requests of clients that share the limiter. */
   getRateLimitSnapshot(): RateLimitSnapshot {
     return this.rateLimiter.getSnapshot();
   }

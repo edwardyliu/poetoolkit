@@ -201,6 +201,12 @@ it('rejects changed origins, child frames and stale previews', async () => {
   expect((await request({ action: 'preview' })).preview).toBeUndefined();
 });
 
+it('accepts its own page when the path is escaped differently', async () => {
+  const frame = Reflect.get(t.window.webContents, 'mainFrame');
+  frame.url = frame.url.replace('index.html', '%69ndex.html');
+  expect((await list()).entries).toEqual([]);
+});
+
 it('leaves unknown storage formats untouched', async () => {
   t.ctx.localDb.setJson(key, { version: 2 });
   await expect(list()).rejects.toThrow('INVALID_STORAGE');

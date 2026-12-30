@@ -698,6 +698,15 @@ describe('pob:* IPC handlers + PobService', () => {
     expect(fs.existsSync(path.join(customPlannerDir, 'Ephemeral Build.build'))).toBe(false);
   });
 
+  it('auto-syncs every build saved within the debounce window', async () => {
+    const fs = await import('node:fs');
+    const dir = `${t.tmpDir}/AutoSyncPlanner`;
+    await t.ctx.registry.updatePluginConfig('pob', { buildPlannerDirOverride: dir, autoSyncBuildPlanner: true });
+    await invokeIpc('pob:createBuild', { name: 'Build A' });
+    await invokeIpc('pob:createBuild', { name: 'Build B' });
+    await vi.waitFor(() => expect(fs.readdirSync(dir).sort()).toEqual(['Build A.build', 'Build B.build']), 3000);
+  });
+
   it('persists and clears build migration checklist progress in SQLite', async () => {
     const key = 'from-progress:pob_target:0';
     expect(await invokeIpc<string[]>('pob:getMigrationProgress', key)).toEqual([]);

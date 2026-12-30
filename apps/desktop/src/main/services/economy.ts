@@ -76,19 +76,25 @@ export function hydrateServicesFromSqlite(ctx: MainContext, league: string): Sql
 
 /**
  * Fetches a fresh poe.ninja snapshot and caches it when it is complete. A failed or partial
- * refresh is not cached, so the next start tries again instead of reusing old prices.
+ * refresh is not cached, so the next start tries again instead of reusing old prices. Neither is
+ * one that was dropped because another league was requested meanwhile.
  *
  * @param ctx - Host context.
  * @param league - League to price.
- * @returns The new snapshot (possibly a fallback when poe.ninja is unreachable).
+ * @returns The new snapshot (possibly a fallback when poe.ninja is unreachable), or the current one
+ *   when the refresh was dropped.
  */
 export async function refreshAndCacheEconomy(
   ctx: MainContext,
   league: string,
 ): Promise<EconomySnapshot> {
   const economy = ctx.services.economy;
+  const before = economy.getSnapshot();
   const snapshot = await economy.refresh(league);
-  if (snapshot.source === 'poe.ninja' && !snapshot.error) {
+  // A dropped refresh returns the prices already loaded, or those of the other league
+  const isNew =
+    snapshot !== before && snapshot.league.toLowerCase() === (league.trim() || 'Standard').toLowerCase();
+  if (isNew && snapshot.source === 'poe.ninja' && !snapshot.error) {
     ctx.localDb.setCachedApi(
       `economy:${league.toLowerCase()}`,
       'economy',
