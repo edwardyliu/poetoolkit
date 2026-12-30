@@ -253,7 +253,7 @@ export const AppSettingsSchema = z.object({
   overlayOpacity: z.number().min(0.45).max(1).default(0.94),
   /** Show the minimal status pill in click-through HUD mode. */
   hudVisible: z.boolean().default(true),
-  /** Fall back to a normal Companion window when the game is not running. */
+  /** Deprecated and unused: the Companion window always opens when the game is not running. */
   companionModeFallback: z.boolean().default(true),
   /** Absolute path to PoE 2's `Client.txt`; empty means auto-detect. */
   clientLogPath: z.string().default(''),
