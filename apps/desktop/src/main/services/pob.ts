@@ -194,6 +194,8 @@ export class PobService {
    */
   async ensureEngineReady(): Promise<PobRuntimeVersionRecord> {
     this.assertUsable();
+    // Starting the old runtime now would kill the worker of a new one that is still booting.
+    await this.updater.waitForActivation();
     const active = await this.updater.ensureActiveRuntimeInstalled();
     if (!active) {
       throw new Error(
@@ -657,12 +659,10 @@ export class PobService {
     this.localDb.setJson(key, [...seen].slice(-64));
   }
 
-  private collectBuildPlannerFilenames(
-    rec: StoredPobBuildRecord,
-    snapshots: PobBuildSnapshotRecord[],
-  ): Set<string> {
+  /** Names of the `.build` files PoEToolkit itself wrote for a build. */
+  private listSyncedPlannerFiles(buildId: string): Set<string> {
     const out = new Set<string>();
-    const tracked = this.localDb.getJson<string[]>(this.syncedFilesKey(rec.doc.id));
+    const tracked = this.localDb.getJson<string[]>(this.syncedFilesKey(buildId));
     if (Array.isArray(tracked)) {
       for (const name of tracked) {
         if (typeof name === 'string' && name.trim()) {
@@ -670,6 +670,15 @@ export class PobService {
         }
       }
     }
+    return out;
+  }
+
+  /** Every `.build` filename a build has written or would write (used only to protect files). */
+  private collectBuildPlannerFilenames(
+    rec: StoredPobBuildRecord,
+    snapshots: PobBuildSnapshotRecord[],
+  ): Set<string> {
+    const out = this.listSyncedPlannerFiles(rec.doc.id);
     if (rec.doc.name.trim()) {
       out.add(sanitizeInGameBuildFilename(rec.doc.name));
       for (let i = 0; i < rec.doc.treeSpecs.length; i++) {
@@ -687,8 +696,9 @@ export class PobService {
   }
 
   /**
-   * Deletes a saved build, all of its progression snapshots, and any unclaimed synced `.build`
-   * files owned by this build inside PoE 2's `BuildPlanner` folder.
+   * Deletes a saved build, all of its progression snapshots, and the `.build` files PoEToolkit
+   * synced for it into PoE 2's `BuildPlanner` folder. Files it never wrote are left alone, and a
+   * synced file whose name another saved build uses is kept and becomes that build's file.
    */
   async deleteBuild(id: string): Promise<PobDeleteBuildResult> {
     if (this.autoSyncBuildId === id && this.autoSyncTimer) {
@@ -697,11 +707,7 @@ export class PobService {
       this.autoSyncBuildId = null;
     }
 
-    const existing = this.localDb.getPobBuild(id);
-    const existingSnapshots = existing ? this.localDb.listPobBuildSnapshots(id) : [];
-    const candidates = existing
-      ? this.collectBuildPlannerFilenames(existing, existingSnapshots)
-      : new Set<string>();
+    const candidates = this.listSyncedPlannerFiles(id);
 
     this.localDb.deletePobBuild(id);
     this.localDb.deleteKey(this.syncedFilesKey(id));
@@ -709,13 +715,13 @@ export class PobService {
     const builds = this.localDb.listPobBuilds();
 
     // Never remove a .build file if another remaining saved build still claims that same filename.
-    const claimedLower = new Set<string>();
+    const claimedBy = new Map<string, string>();
     for (const meta of builds) {
       const otherRec = this.localDb.getPobBuild(meta.id);
       if (!otherRec) continue;
       const otherSnaps = this.localDb.listPobBuildSnapshots(meta.id);
       for (const fn of this.collectBuildPlannerFilenames(otherRec, otherSnaps)) {
-        claimedLower.add(fn.toLowerCase());
+        claimedBy.set(fn.toLowerCase(), meta.id);
       }
     }
 
@@ -723,7 +729,11 @@ export class PobService {
     if (candidates.size > 0) {
       const { resolvedDir } = this.getBuildPlannerDirInfo();
       for (const filename of candidates) {
-        if (claimedLower.has(filename.toLowerCase())) continue;
+        const claimant = claimedBy.get(filename.toLowerCase());
+        if (claimant) {
+          this.recordSyncedPlannerFiles(claimant, [filename]);
+          continue;
+        }
         try {
           const removed = await deleteInGameBuildFile(resolvedDir, filename);
           if (removed) deletedPlannerFiles.push(filename);

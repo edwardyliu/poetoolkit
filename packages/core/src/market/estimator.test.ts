@@ -110,6 +110,18 @@ describe('Item Valuation & Sell-Price Estimator', () => {
     expect(stackEst.fairValueDivine).toBe(4);
     expect(stackEst.reasoning).toContain('stack of 4');
 
+    // Live listings price one unit, so a stack is labelled instead of silently losing its multiplier
+    for (const count of [1, 3]) {
+      const stackListings = estimateItemSellPrice({
+        item: divine,
+        listings: Array.from({ length: count }, () => makeListing(100, 'exalted')),
+        economy,
+      });
+      expect(stackListings.fairValueExalted).toBe(100);
+      expect(stackListings.recommendedLabel).toMatch(/ each$/);
+      expect(stackListings.reasoning).toContain('per unit, not for your stack of 4');
+    }
+
     const sceptre = parsePoE2Item(POE2_SAMPLE_ITEMS.find((s) => s.id === 'magic-sceptre')!.clipboardText)!;
     const singleEst = estimateItemSellPrice({
       item: sceptre,
@@ -119,6 +131,7 @@ describe('Item Valuation & Sell-Price Estimator', () => {
     expect(singleEst.source).toBe('trade-comparables');
     expect(singleEst.confidence).toBe('low');
     expect(singleEst.sampleCount).toBe(1);
+    expect(singleEst.recommendedLabel).not.toContain('each');
 
     const heuristicEst = estimateItemSellPrice({
       item: sceptre,

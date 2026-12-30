@@ -114,6 +114,15 @@ describe('Steam VDF & Platform Paths', () => {
     // Exercises disk existence check without assuming PoE 2 is installed on CI runners
     expect(winPaths.findDefaultClientLogPath() === null || typeof winPaths.findDefaultClientLogPath() === 'string').toBe(true);
 
+    // Documents redirected by OneDrive
+    const documentsDir = path.join('C:', 'Users', 'Test', 'OneDrive', 'Documents');
+    const redirected = createNativeOSBridge('win32', { documentsDir });
+    const gameDir = path.join(documentsDir, 'My Games', 'Path of Exile 2');
+    expect(redirected.paths.getLootFilterDirectory()).toBe(gameDir);
+    expect(redirected.paths.getGameConfigPath()).toBe(path.join(gameDir, 'poe2_production_Config.ini'));
+    expect(redirected.paths.getBuildPlannerDirectory()).toBe(path.join(gameDir, 'BuildPlanner'));
+    redirected.dispose();
+
     const linuxPaths = new FuturePlatformPaths('linux');
     expect(linuxPaths.getCandidateClientLogPaths().length).toBeGreaterThan(0);
     expect(linuxPaths.getLootFilterDirectory()).toContain('Path of Exile 2');
@@ -668,6 +677,19 @@ describe('Browser Scanner, Launcher & League Auto-Detection', () => {
         })
       ).ok,
     ).toBe(false);
+
+    // A process that fails to start only reports it after spawn() has returned
+    const notExecutable = path.join(os.tmpdir(), `poetoolkit-missing-browser-${process.pid}`);
+    const realLauncher = new WindowsBrowserLauncherAdapter({ existsSync: () => true });
+    const openWith = (customExecutablePath: string) =>
+      realLauncher.openUrl('https://poe2db.tw', {
+        browserId: 'custom',
+        customExecutablePath,
+        fallbackOpenExternal: fallback,
+      });
+    expect(await openWith(notExecutable)).toMatchObject({ ok: false, error: expect.stringContaining('ENOENT') });
+    // Node itself exits at once with a "module not found" error for this argument
+    expect((await openWith(process.execPath)).ok).toBe(true);
 
     // Portable stub on Linux/macOS
     const portable = new PortableBrowserLauncherAdapter();

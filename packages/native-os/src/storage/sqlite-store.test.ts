@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createBlankPobBuild,
   serializePobXml,
@@ -179,6 +179,20 @@ describe('LocalSqliteStore', () => {
       expect(reopened.getStashSnapshot('Exile#1234', 'Conquerors of Wraeclast')?.items).toHaveLength(2);
       reopened.close();
     } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('closes the file handle when a damaged database cannot be opened', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poetoolkit-sqlite-'));
+    const dbPath = path.join(tmpDir, 'poetoolkit.sqlite');
+    const close = vi.spyOn(DatabaseSync.prototype, 'close');
+    try {
+      fs.writeFileSync(dbPath, 'not a database '.repeat(400));
+      expect(() => new LocalSqliteStore(dbPath)).toThrow(/not a database/);
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      close.mockRestore();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
@@ -380,5 +394,16 @@ describe('LocalSqliteStore', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('shows builds saved without an enemy preset as the Pinnacle boss they were calculated against', () => {
+    const store = new LocalSqliteStore(':memory:');
+    const build = createBlankPobBuild({ id: 'legacy' });
+    const xml = serializePobXml(build);
+    store.savePobBuild(build, xml.replace(/.*enemyIsBoss.*\n/, ''));
+    expect(store.getPobBuild('legacy')?.doc.config.enemyIsBoss).toBe('Pinnacle');
+    store.savePobBuild(build, xml);
+    expect(store.getPobBuild('legacy')?.doc.config.enemyIsBoss).toBe('None');
+    store.close();
   });
 });

@@ -24,6 +24,14 @@ describe('economy services', () => {
     t.services.economy.refresh.mockResolvedValueOnce(economySnapshot('Hardcore', 'fallback'));
     await refreshAndCacheEconomy(t.ctx, 'Hardcore');
     expect(t.ctx.localDb.getCachedApi('economy:hardcore')).toBeNull();
+
+    // Old or partial live prices must not be cached as fresh either
+    t.services.economy.refresh.mockResolvedValueOnce({
+      ...economySnapshot('Partial'),
+      error: 'poe.ninja Currency HTTP 429',
+    });
+    await refreshAndCacheEconomy(t.ctx, 'Partial');
+    expect(t.ctx.localDb.getCachedApi('economy:partial')).toBeNull();
   });
 
   it('hydrates services and the league list from SQLite', () => {

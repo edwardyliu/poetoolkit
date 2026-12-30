@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, clipboard, globalShortcut, protocol, screen, session, type BrowserWindow } from 'electron';
+import { app, clipboard, dialog, globalShortcut, protocol, screen, session, type BrowserWindow } from 'electron';
 import {
   createDefaultPluginRegistry,
   POB_PLUGIN,
@@ -21,8 +21,8 @@ import {
 } from '@poetoolkit/core';
 import {
   createNativeOSBridge,
-  LocalSqliteStore,
   type INativeOSBridge,
+  type LocalSqliteStore,
 } from '@poetoolkit/native-os';
 import { resolveAppVersion } from './app-info.js';
 import { subscribeBridgeEvents } from './bridge-events.js';
@@ -32,10 +32,12 @@ import {
   type MainContext,
   type MainServices,
 } from './context.js';
+import { PACKAGED_CSP } from './csp.js';
 import { createDesktopDebugLogger, type DesktopDebugLoggerHandle } from './debug-logger.js';
 import { runScreenshotCapture, runSmokeTest } from './diagnostics.js';
 import { handleHotkeyAction, registerHotkeys } from './hotkeys.js';
 import { registerIpcHandlers } from './ipc/index.js';
+import { openLocalDatabase } from './local-db.js';
 import { hydrateServicesFromSqlite } from './services/economy.js';
 import { electronNetFetch } from './services/net-fetch.js';
 import { PobService } from './services/pob.js';
@@ -44,7 +46,7 @@ import { runZeroFrictionStartupAutomation } from './services/startup.js';
 import { loadInitialStashSnapshot } from './services/stash.js';
 import { runSettingsMigrations } from './settings-migrations.js';
 import { JsonSettingsStore } from './settings-store.js';
-import { createTray, type TrayController } from './tray.js';
+import { createTray, showOverlay, type TrayController } from './tray.js';
 import { DesktopUpdateManager } from './updater.js';
 import { createMainWindow } from './window.js';
 
@@ -65,6 +67,8 @@ export interface MainResources {
   pob?: PobService;
   /** Tray icon, or `null` when the platform has none. */
   tray?: TrayController | null;
+  /** Shows the window as the tray icon does; set once the overlay is attached. */
+  showWindow?: () => void;
 }
 
 /**
@@ -89,9 +93,7 @@ function installPackagedContentSecurityPolicy(): void {
       callback({
         responseHeaders: {
           ...details.responseHeaders,
-          'Content-Security-Policy': [
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: pob-asset:; connect-src 'self' pob-asset:; object-src 'none'; base-uri 'self';",
-          ],
+          'Content-Security-Policy': [PACKAGED_CSP],
         },
       });
       return;
@@ -100,10 +102,16 @@ function installPackagedContentSecurityPolicy(): void {
   });
 }
 
+/** Denies every web permission: the overlay needs none, and Electron would grant them to any page. */
+function denyWebPermissions(): void {
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+}
+
 /**
  * Starts the Main process. Call once, after `app.whenReady()`.
  *
- * Order: dev logger and (packaged) CSP; native bridge; SQLite, settings, and one-time settings
+ * Order: dev logger, (packaged) CSP, and web permissions; native bridge; SQLite, settings, and one-time settings
  * migrations; plugin registry;
  * network services hydrated from SQLite; IPC handlers, window, tray, and bridge events; overlay
  * attach, input start, and hotkeys; `Client.txt` tailing; then either an isolated capture or
@@ -130,25 +138,44 @@ export async function bootstrap(resources: MainResources): Promise<void> {
     electron: process.versions.electron,
     platform: process.platform,
     isPackaged: app.isPackaged,
-    logFile: debug.logFilePath,
+    hasLogFile: Boolean(debug.logFilePath),
   });
 
   if (app.isPackaged) {
     installPackagedContentSecurityPolicy();
   }
+  denyWebPermissions();
 
-  const nativeBridge = createNativeOSBridge();
+  let documentsDir: string | undefined;
+  try {
+    documentsDir = app.getPath('documents');
+  } catch {
+    // Electron throws when the OS reports no Documents folder; the bridge then uses its default.
+  }
+  const nativeBridge = createNativeOSBridge(undefined, { documentsDir });
   resources.nativeBridge = nativeBridge;
 
   // Initialize local SQLite database first so settings, stash, drafts, and API caches hydrate in <15ms
-  const localDb = new LocalSqliteStore(path.join(userDataDir, 'poetoolkit.sqlite'));
+  const { localDb, corruptBackupName } = openLocalDatabase(userDataDir);
   resources.localDb = localDb;
+  if (corruptBackupName) {
+    log('error', 'SQLITE', 'corrupt:replaced', { backup: corruptBackupName });
+    void dialog.showMessageBox({
+      type: 'warning',
+      title: 'PoEToolkit',
+      message: 'The PoEToolkit database was damaged and has been replaced.',
+      detail: `Your settings were restored if possible, but saved builds and cached data are not in the new database. The damaged file was kept as ${path.join(userDataDir, corruptBackupName)}.`,
+    });
+  }
   const prunedCacheCount = localDb.pruneExpiredApiCache();
 
   const defaultLog = isCaptureMode
     ? 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt'
     : nativeBridge.paths.findDefaultClientLogPath();
   const settings = new JsonSettingsStore(userDataDir, defaultLog, localDb);
+  if (settings.recovery) {
+    log('warn', 'APP', 'settings:rejected', { ...settings.recovery });
+  }
   const migration = runSettingsMigrations(settings.get());
   if (migration) {
     settings.update(migration.patch);
@@ -290,6 +317,7 @@ export async function bootstrap(resources: MainResources): Promise<void> {
       onDebugEvent: debug.enabled ? (event, meta) => log('info', 'OVERLAY', event, meta) : undefined,
     });
   }
+  resources.showWindow = () => showOverlay(ctx);
   await nativeBridge.input.start({
     globalShortcut,
     isGameFocused: () => nativeBridge.overlay.getStatus().gameFocused,
@@ -300,7 +328,7 @@ export async function bootstrap(resources: MainResources): Promise<void> {
   log('info', 'APP', 'bootstrap:ready', {
     overlayDriver: nativeBridge.overlay.driverName,
     inputDriver: nativeBridge.input.driverName,
-    clientLogPath: settings.get().clientLogPath || null,
+    hasClientLog: Boolean(settings.get().clientLogPath),
     durationMs: Date.now() - bootStartMs,
   });
 

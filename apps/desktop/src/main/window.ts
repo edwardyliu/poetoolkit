@@ -9,10 +9,33 @@
  * @module
  */
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { BrowserWindow } from 'electron';
 import { getOverlayWindowOptions } from '@poetoolkit/native-os';
 import { resolveRuntimeIcon } from './app-info.js';
 import type { MainContext } from './context.js';
+
+function normalizedFilePath(url: URL): string {
+  const decoded = decodeURIComponent(url.pathname);
+  return process.platform === 'win32' ? decoded.toLowerCase() : decoded;
+}
+
+/** Only the renderer's own page may load in the window: it holds the full preload API. */
+function isRendererUrl(targetUrl: string, indexHtmlPath: string): boolean {
+  try {
+    const target = new URL(targetUrl);
+    const devUrl = process.env.ELECTRON_RENDERER_URL;
+    if (devUrl) return target.origin === new URL(devUrl).origin;
+    const index = pathToFileURL(indexHtmlPath);
+    return (
+      target.protocol === 'file:' &&
+      target.host === index.host &&
+      normalizedFilePath(target) === normalizedFilePath(index)
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Creates the overlay window and loads the renderer (the Vite dev server when
@@ -24,6 +47,7 @@ import type { MainContext } from './context.js';
 export function createMainWindow(ctx: Pick<MainContext, 'log'>): BrowserWindow {
   const overlayOpts = getOverlayWindowOptions();
   const windowIcon = resolveRuntimeIcon('window');
+  const indexHtmlPath = path.join(__dirname, '../renderer/index.html');
   const win = new BrowserWindow({
     ...overlayOpts,
     width: 1040,
@@ -49,17 +73,18 @@ export function createMainWindow(ctx: Pick<MainContext, 'log'>): BrowserWindow {
   // Security hardening: block untrusted popups and external top-level navigations in the overlay shell
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (ev, targetUrl) => {
-    const devOrigin = process.env.ELECTRON_RENDERER_URL;
-    if (devOrigin && targetUrl.startsWith(devOrigin)) return;
-    if (targetUrl.startsWith('file://')) return;
+    if (isRendererUrl(targetUrl, indexHtmlPath)) return;
     ev.preventDefault();
-    ctx.log('warn', 'APP', 'security:blocked-navigation', { targetUrl });
+    // A file URL is a local path, which must not reach the log.
+    ctx.log('warn', 'APP', 'security:blocked-navigation', {
+      targetUrl: targetUrl.startsWith('file:') ? 'file:' : targetUrl,
+    });
   });
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void win.loadURL(process.env.ELECTRON_RENDERER_URL);
   } else {
-    void win.loadFile(path.join(__dirname, '../renderer/index.html'));
+    void win.loadFile(indexHtmlPath);
   }
 
   return win;

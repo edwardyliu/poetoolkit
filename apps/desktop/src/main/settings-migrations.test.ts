@@ -120,7 +120,7 @@ describe('legacy regex settings migration end to end', () => {
     expect(
       registry.getConfig<RegexSearchPluginConfig>('regex-builder')?.autoShowTownPresetBar,
     ).toBe(false);
-    // Persisted, so a restart (even from the settings.json mirror alone) does not re-run it
+    // Persisted, so a restart (even from the poetoolkit-settings.json mirror alone) does not re-run it
     const reloaded = new JsonSettingsStore(tmpDir, null);
     expect(reloaded.get().appliedMigrations).toEqual([MIGRATION_ID]);
     expect(runSettingsMigrations(reloaded.get())).toBeNull();

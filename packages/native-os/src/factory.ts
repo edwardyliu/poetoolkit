@@ -24,17 +24,29 @@ export function detectPlatform(): PlatformId {
   return 'other';
 }
 
+/** Host-provided settings for {@link createNativeOSBridge}. */
+export interface NativeOSBridgeOptions {
+  /** The user's Documents folder as reported by the OS (used on Windows to find the game's files). */
+  documentsDir?: string;
+}
+
 /**
  * Factory creating the OS-specific adapter bundle behind a single OS-agnostic interface.
  * v1.0 ships a full Windows implementation; Linux & macOS resolve cleanly to portable
  * companion adapters so future native drivers plug in without changing app code.
+ *
+ * @param platformOverride - Platform to create the bridge for (default: the current one).
+ * @param options - Host-provided settings.
  */
-export function createNativeOSBridge(platformOverride?: PlatformId): INativeOSBridge {
+export function createNativeOSBridge(
+  platformOverride?: PlatformId,
+  options: NativeOSBridgeOptions = {},
+): INativeOSBridge {
   const platform = platformOverride ?? detectPlatform();
   const gameLog = new IncrementalClientLogWatcher();
 
   if (platform === 'win32') {
-    const paths = new WindowsPlatformPaths();
+    const paths = new WindowsPlatformPaths(options.documentsDir);
     const overlay = new WindowsOverlayWindowAdapter();
     const input = new WindowsInputHookAdapter();
     const browser = new WindowsBrowserLauncherAdapter();

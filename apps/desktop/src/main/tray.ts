@@ -26,7 +26,12 @@ export interface TrayController {
 
 const FALLBACK_TRAY_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#11131a" stroke="#f2c45a" stroke-width="2"/><polygon points="16,5 26,16 16,27 6,16" fill="#c95b16" stroke="#f7ce68" stroke-width="1.5"/></svg>`;
 
-function showOverlay(ctx: MainContext): void {
+/**
+ * Shows the overlay: interactive over the game when it is attached, else the Companion window.
+ *
+ * @param ctx - Host context.
+ */
+export function showOverlay(ctx: MainContext): void {
   const status = ctx.nativeBridge.overlay.getStatus();
   ctx.nativeBridge.overlay.setMode(status.gameAttached ? 'interactive' : 'companion');
 }

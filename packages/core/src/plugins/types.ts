@@ -15,7 +15,7 @@ import type { DebugLogLevel } from '../logging/debug-logger.js';
 import type { HostHotkeyAction, HotkeyAction } from '../modules/manifest.js';
 import type { PluginErrorCode } from './errors.js';
 
-/** Logical grouping badge shown on the plugin's card in Settings → General & Plugins. */
+/** Logical grouping badge shown on the plugin's card in Settings → General. */
 export type PluginCategory = 'market' | 'search' | 'knowledge' | 'utility';
 
 /**
@@ -117,7 +117,7 @@ export interface PluginManifest {
   shortLabel: string;
   /** Semver version of the plugin. Built-in plugins use {@link POETOOLKIT_VERSION}. */
   version: string;
-  /** One-sentence summary shown on the plugin card in Settings → General & Plugins. */
+  /** One-sentence summary shown on the plugin card in Settings → General. */
   description: string;
   /** Author or organization name. */
   author: string;
@@ -199,7 +199,7 @@ export interface PluginAutoOpenTrigger {
 
 /**
  * Per-plugin state persisted in `AppSettings.plugins[pluginId]` (SQLite `kv_state` and the
- * `settings.json` mirror).
+ * `poetoolkit-settings.json` mirror).
  */
 export interface PluginPersistedState {
   /** Whether the user left the plugin enabled. */

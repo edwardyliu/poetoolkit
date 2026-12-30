@@ -7,6 +7,7 @@ import {
   type PobTreeGraph,
 } from '@poetoolkit/core';
 import type { IPobLuaEngine } from '../pob/pob-engine.js';
+import { PobRuntimeUpdater } from '../pob/pob-updater.js';
 import {
   PobService,
   type PobActiveBuildChangedPayload,
@@ -497,6 +498,22 @@ describe('pob:* IPC handlers + PobService', () => {
     expect(pob.handleLevelUp({ characterName: 'ArrowQueen', className: 'Deadeye', level: 43 })).toBe(false);
   });
 
+  it('does not start the old runtime while a new one is being activated', async () => {
+    let activated = () => {};
+    const wait = vi.spyOn(PobRuntimeUpdater.prototype, 'waitForActivation').mockReturnValueOnce(
+      new Promise((resolve) => {
+        activated = resolve;
+      }),
+    );
+    const ready = t.ctx.services.pob.ensureEngineReady();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fakeEngine.ensureStarted).not.toHaveBeenCalled();
+    activated();
+    await ready;
+    expect(fakeEngine.ensureStarted).toHaveBeenCalledTimes(1);
+    wait.mockRestore();
+  });
+
   it('refuses to start the worker after the service is disposed', async () => {
     t.ctx.services.pob.dispose();
     await expect(t.ctx.services.pob.ensureEngineReady()).rejects.toThrow(/shut down/);
@@ -612,6 +629,37 @@ describe('pob:* IPC handlers + PobService', () => {
       expect(fs.existsSync(f.filePath)).toBe(false);
     }
     expect(fs.existsSync(snapSync.files[0].filePath)).toBe(false);
+  });
+
+  it('never deletes .build files it did not write', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { resolvedDir } = await invokeIpc<{ resolvedDir: string }>('pob:getBuildPlannerDir');
+    const gameFile = path.join(resolvedDir, 'Starter Build.build');
+    fs.mkdirSync(resolvedDir, { recursive: true });
+    fs.writeFileSync(gameFile, '{"mine":true}');
+
+    const build = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'Starter Build' });
+    const deleted = await invokeIpc<{ deletedPlannerFiles?: string[] }>('pob:deleteBuild', build.doc.id);
+    expect(deleted.deletedPlannerFiles).toEqual([]);
+    expect(fs.readFileSync(gameFile, 'utf8')).toBe('{"mine":true}');
+  });
+
+  it('forwards activate, classId, and startNodeId when creating a build', async () => {
+    const target = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'Target' });
+    const current = await invokeIpc<PobBuildMutationResult>('pob:createBuild', {
+      name: 'Current',
+      className: 'Witch',
+      classId: 3,
+      startNodeId: 100,
+      activate: false,
+    });
+    expect(current.doc.treeSpecs[0]).toMatchObject({ classId: 3, nodes: [100] });
+    expect(t.ctx.services.pob.getActiveBuild()?.doc.id).toBe(target.doc.id);
+
+    // Invalid IDs are dropped, and a class ID needs its class name.
+    const invalid = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { classId: 3, startNodeId: -1 });
+    expect(invalid.doc.treeSpecs[0]).toMatchObject({ classId: 0, nodes: [] });
   });
 
   it('preserves shared .build files when a surviving duplicate-named build exists and cancels pending auto-sync on delete', async () => {

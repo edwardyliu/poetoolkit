@@ -36,7 +36,7 @@ export function registerStashHandlers(ctx: MainContext): void {
     async (_ev, accountNameOverride?: string, force: boolean = true) => {
       const snap = await syncStashWithSqliteCache(ctx, accountNameOverride, force);
       ctx.log('info', 'STASH', 'syncPublic:done', {
-        accountName: snap.accountName,
+        hasAccount: Boolean(snap.accountName),
         league: snap.league,
         items: snap.items.length,
         tabs: snap.tabs.length,
@@ -44,7 +44,7 @@ export function registerStashHandlers(ctx: MainContext): void {
       });
       return snap;
     },
-    (accountName, force) => ({ accountName, force }),
+    (accountName, force) => ({ hasAccount: Boolean(accountName), force }),
   );
 
   handleIpc(

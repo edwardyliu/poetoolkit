@@ -24,6 +24,8 @@ import { createHandleIpc } from './handle-ipc.js';
  * `settings:update` applies side effects for the keys it changes: hotkeys are re-registered,
  * the `Client.txt` watcher is restarted or stopped, and a league change loads that league's
  * cached stash and refreshes its economy (pushed as `event:stashSynced` / `event:leagueSync`).
+ * `customBrowserPath` is ignored: Main launches that executable, so only the native picker
+ * (`system:pickCustomBrowserExecutable`) may set it.
  *
  * @param ctx - Host context.
  */
@@ -33,7 +35,7 @@ export function registerSettingsHandlers(ctx: MainContext): void {
 
   handleIpc(
     'settings:update',
-    async (_ev, patch: Partial<AppSettings>) => {
+    async (_ev, { customBrowserPath: _ignored, ...patch }: Partial<AppSettings>) => {
       const prev = settings.get();
       const next = settings.update(patch);
 

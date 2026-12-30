@@ -90,6 +90,11 @@ function normalizeKey(name: string): string {
   return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+/** Trims float noise but keeps cheap items non-zero; callers round for display. */
+function roundPrice(value: number): number {
+  return Number(value.toPrecision(6));
+}
+
 /**
  * Curated fallback reference prices used only when offline or before the first
  * live poe.ninja refresh completes (clearly marked `source: 'fallback'`).
@@ -184,8 +189,10 @@ export class PoeNinjaEconomyService {
   /**
    * Downloads every exchange and stash category for a league and swaps in the new prices.
    *
-   * If nothing could be fetched, the previous prices stay in place and the snapshot reports
-   * `source: 'fallback'` with an `error`.
+   * When a category fails, its previous prices for the same league are kept and the snapshot
+   * reports an `error`. If nothing could be fetched, prices already loaded for this league stay in
+   * place; for any other league they are replaced by the bundled reference prices
+   * (`source: 'fallback'`).
    *
    * @param league - Trade league name (blank means `Standard`).
    * @returns The new snapshot.
@@ -197,6 +204,7 @@ export class PoeNinjaEconomyService {
     let divineToExalted: number | undefined;
     let divineToChaos: number | undefined;
     let lastError: string | undefined;
+    const failedCategories = new Map<string, string>();
 
     // 1. Fetch PoE 2 Exchange Overview categories
     for (const category of POE2_EXCHANGE_CATEGORIES) {
@@ -210,6 +218,8 @@ export class PoeNinjaEconomyService {
         });
         if (!res.ok) {
           lastError = `poe.ninja ${category} HTTP ${res.status}`;
+          // 404 means poe.ninja has no such category for this league, not an outage
+          if (res.status !== 404) failedCategories.set(category, lastError);
           continue;
         }
         const data = (await res.json()) as NinjaExchangeResponse;
@@ -220,9 +230,18 @@ export class PoeNinjaEconomyService {
               ? 'chaos'
               : 'exalted';
 
-        if (data.core?.rates?.divine && primaryCurrency === 'exalted') {
-          divineToExalted = Number((1 / data.core.rates.divine).toFixed(1));
+        // Rates are units per one primary; the first category that provides them wins
+        const rates: Record<string, number> = { ...data.core?.rates, [primaryCurrency]: 1 };
+        if (rates.divine > 0) {
+          if (rates.exalted > 0) divineToExalted ??= roundPrice(rates.exalted / rates.divine);
+          if (rates.chaos > 0) divineToChaos ??= roundPrice(rates.chaos / rates.divine);
         }
+        const primaryPerDivine =
+          primaryCurrency === 'divine'
+            ? 1
+            : primaryCurrency === 'exalted'
+              ? divineToExalted
+              : divineToChaos;
 
         const itemMeta = new Map<string, { name: string; image?: string }>();
         for (const item of data.items ?? []) {
@@ -235,20 +254,16 @@ export class PoeNinjaEconomyService {
           if (!line.id || typeof line.primaryValue !== 'number') continue;
           const meta = itemMeta.get(line.id);
           const name = meta?.name ?? line.id;
+          const primaryValue = roundPrice(line.primaryValue);
           const entry: EconomyPriceEntry = {
             id: line.id,
             name,
             category,
-            primaryValue: Number(line.primaryValue.toFixed(2)),
+            primaryValue,
             primaryCurrency,
-            exaltedValue: primaryCurrency === 'exalted' ? Number(line.primaryValue.toFixed(2)) : undefined,
-            divineValue:
-              primaryCurrency === 'divine'
-                ? Number(line.primaryValue.toFixed(2))
-                : divineToExalted && divineToExalted > 0
-                  ? Number((line.primaryValue / divineToExalted).toFixed(3))
-                  : undefined,
-            chaosValue: primaryCurrency === 'chaos' ? Number(line.primaryValue.toFixed(2)) : undefined,
+            exaltedValue: primaryCurrency === 'exalted' ? primaryValue : undefined,
+            divineValue: primaryPerDivine ? roundPrice(line.primaryValue / primaryPerDivine) : undefined,
+            chaosValue: primaryCurrency === 'chaos' ? primaryValue : undefined,
             sparkline: line.sparkline?.data,
             changePercent24h: line.sparkline?.totalChange,
             iconUrl: meta?.image,
@@ -260,6 +275,7 @@ export class PoeNinjaEconomyService {
         }
       } catch (err) {
         lastError = err instanceof Error ? err.message : String(err);
+        failedCategories.set(category, lastError);
       }
     }
 
@@ -273,7 +289,11 @@ export class PoeNinjaEconomyService {
             'User-Agent': POETOOLKIT_USER_AGENT,
           },
         });
-        if (!res.ok) continue;
+        if (!res.ok) {
+          lastError = `poe.ninja ${category} HTTP ${res.status}`;
+          if (res.status !== 404) failedCategories.set(category, lastError);
+          continue;
+        }
         const data = (await res.json()) as NinjaStashItemResponse;
         for (const line of data.lines ?? []) {
           if (!line.name) continue;
@@ -297,11 +317,11 @@ export class PoeNinjaEconomyService {
             id: String(line.id ?? line.name),
             name: line.name,
             category,
-            primaryValue: Number(primaryValue.toFixed(2)),
+            primaryValue: roundPrice(primaryValue),
             primaryCurrency,
-            divineValue: divineVal !== undefined ? Number(divineVal.toFixed(2)) : undefined,
-            exaltedValue: exaltedVal !== undefined ? Number(exaltedVal.toFixed(2)) : undefined,
-            chaosValue: chaosVal !== undefined ? Number(chaosVal.toFixed(2)) : undefined,
+            divineValue: divineVal !== undefined ? roundPrice(divineVal) : undefined,
+            exaltedValue: exaltedVal !== undefined ? roundPrice(exaltedVal) : undefined,
+            chaosValue: chaosVal !== undefined ? roundPrice(chaosVal) : undefined,
             sparkline: line.sparkline?.data,
             changePercent24h: line.sparkline?.totalChange,
             iconUrl: line.icon,
@@ -312,17 +332,29 @@ export class PoeNinjaEconomyService {
         }
       } catch (err) {
         lastError = err instanceof Error ? err.message : String(err);
+        failedCategories.set(category, lastError);
       }
     }
 
+    const sameLeague =
+      this.snapshot.source === 'poe.ninja' &&
+      this.snapshot.league.toLowerCase() === cleanLeague.toLowerCase();
+
     if (fetchedAny && nextMap.size > 0) {
+      if (sameLeague) {
+        for (const [key, entry] of this.entriesByKey) {
+          if (failedCategories.has(entry.category) && !nextMap.has(key)) nextMap.set(key, entry);
+        }
+      }
       this.entriesByKey = nextMap;
       const divineEntry = this.entriesByKey.get('divine orb');
       if (!divineToExalted && divineEntry?.exaltedValue) {
         divineToExalted = divineEntry.exaltedValue;
       }
-      if (divineEntry?.chaosValue) {
-        divineToChaos = divineEntry.chaosValue;
+      divineToChaos ??= divineEntry?.chaosValue;
+      if (sameLeague) {
+        divineToExalted ??= this.snapshot.divineToExalted;
+        divineToChaos ??= this.snapshot.divineToChaos;
       }
 
       this.snapshot = {
@@ -332,8 +364,10 @@ export class PoeNinjaEconomyService {
         divineToChaos,
         entriesCount: this.entriesByKey.size,
         source: 'poe.ninja',
+        error: [...failedCategories.values()].at(-1),
       };
     } else {
+      if (!sameLeague) this.seedFallback();
       this.snapshot = {
         ...this.snapshot,
         league: cleanLeague,

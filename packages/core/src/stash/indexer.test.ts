@@ -64,10 +64,17 @@ describe('Stash Indexer & Cross-Tab Regex Evaluator', () => {
 
   it('parses and merges right-side stash tab orders while preserving repeated non-public placeholders', () => {
     const parsed = parseTabOrderInput('Cur, Gem, -, -, private, 1, 2, 1, Trade1');
-    expect(parsed).toEqual(['Cur', 'Gem', '-', '-', '-', '1', '2', 'Trade1']);
+    expect(parsed).toEqual(['Cur', 'Gem', '-', '-', '-', '1', '2', '1', 'Trade1']);
 
     const merged = mergeStashTabOrder(['Cur', '-', 'Q1'], ['q1', 'Map', 'Uniq', '']);
     expect(merged).toEqual(['Cur', '-', 'Q1', 'Map', 'Uniq']);
+
+    // Two tabs with one name both take up a row, so later tabs keep their position
+    const dumps = parseTabOrderInput('Dump, Maps, Dump, Sell');
+    expect(mergeStashTabOrder(dumps, ['dump', 'New'])).toEqual([...dumps, 'New']);
+    expect(mergePublicTabOrder(dumps, ['dump', 'New'])).toEqual([...dumps, 'New']);
+    expect(resolveStashTabRowIndex('Sell', dumps)?.index).toBe(3);
+    expect(buildTabRowMapFromPublicSlots([3, 4, 5, 6], dumps)).toEqual({ Dump: 3, Maps: 4, Sell: 6 });
 
     // Regression: public tab "Trade1" behind 19 non-public tabs resolves to Row 20 (index 19), NEVER Row 0!
     expect(resolveStashTabRowIndex('Trade1', [], { Trade1: 19 })).toEqual({
@@ -302,6 +309,10 @@ describe('Stash Indexer & Cross-Tab Regex Evaluator', () => {
     expect(fromTabs.tabs).toEqual(['Uniq']);
     expect(fromTabs.items[0].name).toBe('Ingenuity');
 
+    const dump = { name: 'Dump', items: [{ typeLine: 'Gold Ring' }, { typeLine: 'Ruby Ring' }] };
+    const sameName = parseImportedStashSnapshotJson(JSON.stringify({ tabs: [dump, dump] }));
+    expect(new Set(sameName.items.map((item) => item.id)).size).toBe(4);
+
     expect(() => parseImportedStashSnapshotJson(JSON.stringify({ invalid: true }))).toThrow(
       'JSON must contain',
     );
@@ -473,6 +484,33 @@ describe('Stash Indexer & Cross-Tab Regex Evaluator', () => {
     expect((await rateProvider.syncStash({ accountName: 'A#1', league: 'Standard' })).error).toContain(
       'rate limit',
     );
+
+    // A long cooldown between batches keeps what was indexed instead of waiting it out
+    const cooldownProvider = new Trade2PublicStashProvider(async (url, init) => {
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+      const isSearch = url.includes('/search/');
+      return {
+        ok: true,
+        status: 200,
+        headers: makeHeaders(
+          isSearch
+            ? {}
+            : {
+                'X-Rate-Limit-Policy': 'trade-fetch',
+                'X-Rate-Limit-Ip': '16:300:300',
+                'X-Rate-Limit-Ip-State': '16:300:0',
+              },
+        ),
+        json: async () =>
+          isSearch
+            ? { id: 'q', result: ids, total: 12 }
+            : { result: [{ id: 'x1', listing: { stash: { name: 'Q1' } }, item: { typeLine: 'Bow' } }] },
+        text: async () => '',
+      };
+    });
+    const cooled = await cooldownProvider.syncStash({ accountName: 'A#1', league: 'Standard' });
+    expect(cooled.items).toHaveLength(1);
+    expect(cooled.error).toMatch(/Partial sync .* rate limit reached, try again in \d min/);
 
     const errProvider = new Trade2PublicStashProvider(async () => ({
       ok: false,

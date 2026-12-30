@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   buildGuideHubLinks,
+  buildPoe2WikiSearchUrl,
   DEFAULT_WIKI_LOOKUP_PLUGIN_CONFIG,
   type CodexCategory,
   type CodexSearchResult,
@@ -65,11 +66,14 @@ export function ItemLookupPanel() {
   const [localResults, setLocalResults] = useState<CodexSearchResult[]>([]);
   const [wikiSearching, setWikiSearching] = useState(false);
   const [loadingSummaryTitle, setLoadingSummaryTitle] = useState<string | null>(null);
+  // Cards the user closed although the current search would open them.
+  const [collapsedIds, setCollapsedIds] = useState<string[]>([]);
   const lastFetchedQueryRef = useRef<string>(wikiHits.length > 0 ? query.trim() : '');
 
   const request = useRef(0);
   useEffect(() => {
     setLoadingSummaryTitle(null);
+    setCollapsedIds([]);
     return () => { request.current++; };
   }, [query]);
 
@@ -160,7 +164,7 @@ export function ItemLookupPanel() {
         updateWikiSearchDraft({ activeSummary: summary });
       } else {
         showToast(`Could not load summary for "${title}" — opening in browser instead.`, 'warn');
-        await openExternal(hubLinks.wikiSearchUrl);
+        await openExternal(buildPoe2WikiSearchUrl(title));
       }
     } catch {
       if (id === request.current) showToast('Wiki preview unavailable. Try again.', 'warn');
@@ -169,8 +173,10 @@ export function ItemLookupPanel() {
     }
   };
 
-  const toggleExpanded = (id: string) => {
-    updateWikiSearchDraft({ expandedId: expandedId === id ? null : id });
+  const toggleExpanded = (id: string, isExpanded: boolean) => {
+    setCollapsedIds((prev) => (isExpanded ? [...prev, id] : prev.filter((v) => v !== id)));
+    if (!isExpanded) updateWikiSearchDraft({ expandedId: id });
+    else if (expandedId === id) updateWikiSearchDraft({ expandedId: null });
   };
 
   return (
@@ -353,19 +359,21 @@ export function ItemLookupPanel() {
                       )}
                     </div>
                     <div className="mt-2 flex items-center justify-between gap-1 border-t border-zinc-800/70 pt-1.5">
-                      <button
-                        onClick={() => void handleQuickRead(hit.title)}
-                        disabled={loadingSummaryTitle === hit.title}
-                        className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200 ring-1 ring-amber-500/35 hover:bg-amber-500/25"
-                      >
-                        {loadingSummaryTitle === hit.title ? (
-                          <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                        ) : (
-                          <BookOpen className="h-2.5 w-2.5" />
-                        )}
-                        Quick Read
-                      </button>
-                      <div className="flex items-center gap-1">
+                      {pluginCfg.showInlineQuickRead && (
+                        <button
+                          onClick={() => void handleQuickRead(hit.title)}
+                          disabled={loadingSummaryTitle === hit.title}
+                          className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200 ring-1 ring-amber-500/35 hover:bg-amber-500/25"
+                        >
+                          {loadingSummaryTitle === hit.title ? (
+                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                          ) : (
+                            <BookOpen className="h-2.5 w-2.5" />
+                          )}
+                          Quick Read
+                        </button>
+                      )}
+                      <div className="ml-auto flex items-center gap-1">
                         <button
                           onClick={() => void openExternal(hit.wikiUrl)}
                           className="rounded border border-zinc-700 bg-obsidian-900 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:border-amber-500/50"
@@ -416,7 +424,9 @@ export function ItemLookupPanel() {
             <div className="grid grid-cols-1 gap-2 @min-[42rem]/tool:grid-cols-2">
               {localResults.map((entry) => {
                 const hasGuide = Boolean(entry.guideSteps && entry.guideSteps.length > 0);
-                const isExpanded = expandedId === entry.id || (query.trim().length >= 3 && hasGuide);
+                const isExpanded =
+                  !collapsedIds.includes(entry.id) &&
+                  (expandedId === entry.id || (query.trim().length >= 3 && hasGuide));
 
                 return (
                   <div
@@ -446,7 +456,7 @@ export function ItemLookupPanel() {
                         {entry.price && (
                           <div className="shrink-0 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-right">
                             <div className="text-[11px] font-bold text-amber-300">
-                              {entry.price.primaryValue} {entry.price.primaryCurrency}
+                              {Number(entry.price.primaryValue.toPrecision(entry.price.primaryValue >= 100 ? 5 : 3))} {entry.price.primaryCurrency}
                             </div>
                           </div>
                         )}
@@ -474,7 +484,7 @@ export function ItemLookupPanel() {
                       {hasGuide && (
                         <div className="mt-2">
                           <button
-                            onClick={() => toggleExpanded(entry.id)}
+                            onClick={() => toggleExpanded(entry.id, isExpanded)}
                             className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-300 hover:text-amber-200"
                           >
                             {isExpanded ? (
@@ -513,7 +523,7 @@ export function ItemLookupPanel() {
                           <Copy className="h-2.5 w-2.5" />
                           {entry.stashRegex}
                         </button>
-                      ) : (
+                      ) : pluginCfg.showInlineQuickRead ? (
                         <button
                           onClick={() => void handleQuickRead(entry.wikiTitle ?? entry.name)}
                           className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/20"
@@ -521,9 +531,9 @@ export function ItemLookupPanel() {
                           <BookOpen className="h-2.5 w-2.5" />
                           Wiki Intro
                         </button>
-                      )}
+                      ) : null}
 
-                      <div className="flex flex-wrap items-center gap-1">
+                      <div className="ml-auto flex flex-wrap items-center gap-1">
                         {entry.links.tradeSearchUrl && (
                           <button
                             onClick={() => void openExternal(entry.links.tradeSearchUrl!)}

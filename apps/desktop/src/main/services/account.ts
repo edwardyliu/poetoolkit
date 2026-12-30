@@ -16,7 +16,11 @@ import {
 } from '@poetoolkit/core';
 import { detectLocalPoE2AccountName } from '@poetoolkit/native-os';
 import { sendToRenderer, type MainContext } from '../context.js';
-import type { AccountDetectionResult, StashAccountDetectedPayload } from '../ipc-contract.js';
+import type {
+  AccountDetectionResult,
+  HotkeyTriggeredEvent,
+  StashAccountDetectedPayload,
+} from '../ipc-contract.js';
 
 /**
  * Saves a detected account name as `stashSearch.accountName` and pushes
@@ -122,11 +126,12 @@ export interface PoeAuthWindowOptions {
 
 /**
  * Opens a visible official `pathofexile.com` window (for Trade2 auth or account detection) and
- * captures the signed-in `AccountName#1234` once login finishes. No anti-bot bypassing.
+ * captures the signed-in `AccountName#1234` once login finishes. No anti-bot bypassing. If the
+ * page cannot be loaded (for example offline), the window is closed and a toast says so.
  *
  * @param ctx - Host context.
  * @param options - Page, title, and auto-close behaviour.
- * @returns Resolves when the page has loaded.
+ * @returns Resolves when the page has loaded or failed to load.
  */
 export async function openPoeAuthWindow(
   ctx: MainContext,
@@ -177,5 +182,16 @@ export async function openPoeAuthWindow(
   authWin.webContents.on('did-navigate', () => void inspectAuthWindow());
   authWin.webContents.on('did-finish-load', () => void inspectAuthWindow());
 
-  await authWin.loadURL(options.url);
+  try {
+    await authWin.loadURL(options.url);
+  } catch (err) {
+    // ERR_ABORTED only means the page redirected while loading; a destroyed window was closed by the user.
+    if ((err as { code?: string }).code === 'ERR_ABORTED' || authWin.isDestroyed()) return;
+    authWin.close();
+    // With a toastMessage the renderer only shows the toast and ignores the action.
+    sendToRenderer(ctx, 'event:hotkeyTriggered', {
+      action: 'openSettings',
+      toastMessage: 'Could not open pathofexile.com. Check your internet connection and try again.',
+    } satisfies HotkeyTriggeredEvent);
+  }
 }

@@ -168,6 +168,8 @@ export const PobTreeSpecSchema = z.object({
   sockets: z.record(z.string(), z.number().int().min(1)).default({}),
   /** Attribute travel node ID (stringified) → chosen attribute (`str` | `dex` | `int`). */
   attributeChoices: z.record(z.string(), z.enum(['str', 'dex', 'int'])).default({}),
+  /** Other children of the spec's `<Overrides>` (node variants), preserved verbatim. */
+  overridesXml: z.array(z.string().max(10_000)).max(2000).optional(),
   /** Optional raw passive-tree URL preserved from `<URL>` inside `<Spec>`. */
   url: z.string().max(8192).optional(),
 });
@@ -177,12 +179,20 @@ export type PobTreeSpec = z.infer<typeof PobTreeSpecSchema>;
 
 /** Schema of PoB combat/environment configuration inputs (`<Config>`). */
 export const PobBuildConfigSchema = z.object({
-  /** Enemy boss preset (`None`, `Boss`, `Pinnacle`). */
-  enemyIsBoss: z.enum(['None', 'Boss', 'Pinnacle']).default('None'),
+  /** Enemy boss preset (`None`, `Boss`, `Pinnacle`, `Uber`). */
+  enemyIsBoss: z.enum(['None', 'Boss', 'Pinnacle', 'Uber']).default('None'),
   /** Optional enemy level override. */
   enemyLevel: z.number().int().min(1).max(100).optional(),
   /** Arbitrary PoB `<Input name="..." .../>` entries preserved across round-trips. */
   entries: z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])).default({}),
+  /** ID of the active `<ConfigSet>` these inputs belong to (`1` when omitted). */
+  activeSetId: z.number().int().min(1).optional(),
+  /** Title of the active `<ConfigSet>` (`Default` when omitted). */
+  activeSetTitle: z.string().max(128).optional(),
+  /** Other children of the active set (custom modifiers, placeholders), preserved verbatim. */
+  activeSetXml: z.array(z.string().max(1_000_000)).max(500).optional(),
+  /** Inactive `<ConfigSet>` elements, preserved verbatim. */
+  otherSetsXml: z.array(z.string().max(1_000_000)).max(100).optional(),
 });
 
 /** Combat/environment configuration flags of a PoB build. */
