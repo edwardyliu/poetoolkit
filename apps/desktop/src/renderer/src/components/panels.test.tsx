@@ -40,6 +40,7 @@ const api = {
   fetchWikiSummary: vi.fn(),
   openExternalUrl: vi.fn(),
   saveUiDraft: vi.fn(),
+  pobGetBuildPlannerDir: vi.fn(),
 };
 
 beforeAll(() => vi.stubGlobal('React', React));
@@ -113,6 +114,19 @@ it('keeps an auto-detected account when the regex settings field is left untouch
   expect(view.get('Public stash account').props.value).toBe('Exile#1234');
   view.blur('Public stash account');
   expect(api.updateStashSearchConfig).not.toHaveBeenCalled();
+});
+
+it('offers a PoB runtime of the active version when it comes from another repository', () => {
+  api.pobGetBuildPlannerDir.mockReturnValue(new Promise(() => {}));
+  const Tab = getRendererPlugin('pob')!.SettingsTabComponent!;
+  const snapshot = store.getState().plugins.find((p) => p.manifest.id === 'pob')!;
+  store.setState((s) => ({
+    pobRuntimeStatus: {
+      ...s.pobRuntimeStatus, activeVersion: '0.26.0', latestVersion: '0.26.0', updateStatus: 'update-available',
+    },
+  }));
+  const view = mount(<Tab snapshot={snapshot as never} onUpdateConfig={vi.fn()} onResetConfig={vi.fn()} />);
+  expect(view.text()).toContain('Install v0.26.0');
 });
 
 // ---- Price check ----

@@ -257,7 +257,12 @@ export class PobRuntimeUpdater {
    * @returns The active {@link PobRuntimeVersionRecord}, or `null` if neither installed nor bundled runtime exists.
    */
   async ensureActiveRuntimeInstalled(): Promise<PobRuntimeVersionRecord | null> {
-    const active = this.getActiveRuntimeRecord();
+    let active = this.getActiveRuntimeRecord();
+    if (!active && this.activation) {
+      // Its files are missing for a moment while another build of the same version replaces them.
+      await this.waitForActivation();
+      active = this.getActiveRuntimeRecord();
+    }
     if (active) return active;
 
     const installed = this.localDb.listPobRuntimeVersions();
@@ -468,7 +473,8 @@ export class PobRuntimeUpdater {
           );
         }
       }
-      await this.swapIntoPlace(stagingDir, targetDir);
+      const replacedDir = await this.swapIntoPlace(stagingDir, targetDir);
+      if (replacedDir) void removeDirWithRetry(replacedDir);
 
       const rec: PobRuntimeVersionRecord = {
         version,
@@ -641,18 +647,26 @@ export class PobRuntimeUpdater {
         !active ||
         !isSemverLike(active.version) ||
         compareSemver(release.version, active.version) > 0;
+      const otherSource = active !== null && !this.isFromRepo(active, repo);
+      // The same version from another repository is different code, so it counts as an update.
+      const isReplacement = !isNewer && otherSource && normalizePobVersion(active.version) === release.version;
+      const isAvailable = isNewer || isReplacement;
 
       return this.emitStatus({
-        updateStatus: isNewer ? 'update-available' : 'up-to-date',
+        updateStatus: isAvailable ? 'update-available' : 'up-to-date',
         latestVersion: release.version,
         latestTag: release.tagName,
         latestReleaseUrl: release.releaseUrl,
         checkedAtMs: Date.now(),
         nextCheckAfterMs: undefined,
-        rejectedRelease: isNewer ? (this.getRejectedRelease(release.version) ?? undefined) : undefined,
+        rejectedRelease: isAvailable ? (this.getRejectedRelease(release.version) ?? undefined) : undefined,
         detail: isNewer
           ? `New upstream PathOfBuilding-PoE2 v${release.version} is available.`
-          : `PoB-PoE2 runtime is up to date (v${active!.version}).`,
+          : isReplacement
+            ? `v${release.version} from github.com/${repo} is available. The installed v${active.version} came from another repository.`
+            : otherSource
+              ? `PoB-PoE2 runtime v${active.version} stays active. It came from another repository; the latest release of github.com/${repo} is v${release.version}.`
+              : `PoB-PoE2 runtime is up to date (v${active!.version}).`,
       });
     } catch (err) {
       return this.emitStatus({
@@ -690,20 +704,19 @@ export class PobRuntimeUpdater {
     }
     if (rejected) this.clearRejectedRelease(release.version);
 
-    // Already installed and verified: activate it instead of re-downloading (and never delete the
-    // directory the live worker may be reading from).
+    // Already installed from this repository and verified: activate it instead of re-downloading.
+    // The same version from another repository is different code, so it is downloaded and replaced.
     const existing = this.localDb
       .listPobRuntimeVersions()
       .find((v) => normalizePobVersion(v.version) === release.version && v.smokePassed && this.hasLaunchScript(v));
-    if (existing) {
+    if (existing && this.isFromRepo(existing, repo)) {
       if (existing.isActive) {
         return this.emitStatus({
           updateStatus: 'up-to-date',
           detail: `PoB-PoE2 runtime v${existing.version} is already installed.`,
         });
       }
-      // The same version from another repository is different code, so it is downloaded and replaced.
-      if (this.isFromRepo(existing, repo)) return this.doRollback(existing.version, options);
+      return this.doRollback(existing.version, options);
     }
 
     const safeVer = release.version.replace(/[^A-Za-z0-9._-]/g, '_');
@@ -757,13 +770,21 @@ export class PobRuntimeUpdater {
       }
 
       const record = await this.trackActivation(async () => {
-        await this.swapIntoPlace(stagingDir, finalDir);
-
         const previous = this.localDb.getActivePobRuntimeVersion();
+        // The worker may run from the directory being replaced, and `ensureStarted` would keep it
+        // because the path and version stay the same.
+        if (fs.existsSync(finalDir)) this.engine.dispose();
+        const replacedDir = await this.swapIntoPlace(stagingDir, finalDir);
+
         if (options.canStartWorker?.() ?? true) {
           try {
             await this.engine.ensureStarted(finalDir, release.version);
           } catch (err) {
+            if (replacedDir) {
+              // Bring the replaced build back: its record still describes what is installed.
+              const failedDir = await this.swapIntoPlace(replacedDir, finalDir).catch(() => null);
+              if (failedDir) void removeDirWithRetry(failedDir);
+            }
             if (previous) this.localDb.setActivePobRuntimeVersion(previous.version);
             const message = `v${release.version} passed verification but failed to start: ${err instanceof Error ? err.message : String(err)}`;
             // An interrupted or slow boot says nothing about the release, so it may be retried.
@@ -789,6 +810,7 @@ export class PobRuntimeUpdater {
         };
         this.localDb.upsertPobRuntimeVersion(installed);
         this.localDb.setJson(sourceRepoKey(installed.version), repo);
+        if (replacedDir) void removeDirWithRetry(replacedDir);
         return installed;
       });
       if (smoke.artReport) this.recordArtReport(smoke.artReport);
@@ -958,9 +980,12 @@ export class PobRuntimeUpdater {
   /**
    * Moves a verified staging directory into `finalDir`. An existing `finalDir` is first renamed
    * aside (restored if the swap fails), so a failure never leaves the version missing.
+   *
+   * @returns Where the previous `finalDir` was moved, for the caller to delete or swap back;
+   *   `null` when there was none.
    */
-  private async swapIntoPlace(stagingDir: string, finalDir: string): Promise<void> {
-    const trashDir = path.resolve(this.runtimeBaseDir, `.trash-${path.basename(finalDir)}-${Date.now()}`);
+  private async swapIntoPlace(stagingDir: string, finalDir: string): Promise<string | null> {
+    const trashDir = path.resolve(this.runtimeBaseDir, `.trash-${path.basename(finalDir)}-${crypto.randomUUID()}`);
     const hadExisting = fs.existsSync(finalDir);
     if (hadExisting) {
       await renameWithRetry(finalDir, trashDir);
@@ -971,7 +996,7 @@ export class PobRuntimeUpdater {
       if (hadExisting) await renameWithRetry(trashDir, finalDir).catch(() => undefined);
       throw err;
     }
-    if (hadExisting) void removeDirWithRetry(trashDir);
+    return hadExisting ? trashDir : null;
   }
 
   private async doRollback(version: string, options: PobRuntimeActivationOptions): Promise<PobRuntimeStatus> {

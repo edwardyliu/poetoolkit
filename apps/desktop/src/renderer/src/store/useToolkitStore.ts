@@ -684,9 +684,11 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
         // Clear any prior tree-load error when a runtime becomes ready so the UI can load it.
         pobTreeError: pobRuntimeStatus.ready ? null : state.pobTreeError,
         // A background install or rollback changes the tree data: reload the graph on next use.
+        // An install can keep the version (same release from another repository) and ends in 'ready'.
         pobTreeGraph:
           state.pobTreeGraph && pobRuntimeStatus.activeVersion &&
-          state.pobTreeGraph.runtimeVersion !== pobRuntimeStatus.activeVersion
+          (state.pobTreeGraph.runtimeVersion !== pobRuntimeStatus.activeVersion ||
+            (pobRuntimeStatus.updateStatus === 'ready' && state.pobRuntimeStatus.updateStatus !== 'ready'))
             ? null
             : state.pobTreeGraph,
       }));

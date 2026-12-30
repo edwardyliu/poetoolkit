@@ -104,6 +104,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Price check: flavour text of corrupted or priced Uniques is no longer listed as modifiers, catalyst quality is read, and modifiers marked "Unscalable Value" can be searched.
 - Codex: campaign rewards no longer mention the removed Cruel difficulty, and the Valley of the Titans reward is up to date.
 - Community Addons work when PoEToolkit is installed in a folder with `~`, `[` or `]` in its path.
+- Changing the Path of Building repository now offers the new repository's build even when its version is the one you already run, and keeps your current build if the new one does not start.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

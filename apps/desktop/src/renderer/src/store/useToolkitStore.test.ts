@@ -278,3 +278,18 @@ it('shows the build chosen last when an earlier choice answers late', async () =
   expect(store.getState().pobActiveBuild?.id).toBe('left');
   expect(store.getState().pobBuilds).toEqual([{ id: 'left' }]);
 });
+
+it('reloads the passive tree after an install that keeps the runtime version', async () => {
+  const { emit } = bridge();
+  await store.getState().initialize();
+  const status = { ...store.getState().pobRuntimeStatus, activeVersion: '0.26.0' };
+  const pobTreeGraph = { runtimeVersion: '0.26.0' } as never;
+  store.setState({ pobTreeGraph });
+  emit('onPobRuntimeStatus', { ...status, updateStatus: 'verifying-smoke' });
+  expect(store.getState().pobTreeGraph).toBe(pobTreeGraph);
+  emit('onPobRuntimeStatus', { ...status, updateStatus: 'ready' });
+  expect(store.getState().pobTreeGraph).toBeNull();
+  store.setState({ pobTreeGraph });
+  emit('onPobRuntimeStatus', { ...status, updateStatus: 'ready' });
+  expect(store.getState().pobTreeGraph).toBe(pobTreeGraph);
+});

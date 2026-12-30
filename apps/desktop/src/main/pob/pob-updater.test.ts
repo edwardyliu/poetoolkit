@@ -441,6 +441,60 @@ describe('PobRuntimeUpdater', () => {
     ]);
   });
 
+  it('replaces the active version when another repository publishes the same one', async () => {
+    const tmp = makeTempDir('pob-repo-same-version-');
+    const db = makeDb();
+    const official = 'PathOfBuildingCommunity/PathOfBuilding-PoE2';
+    const fetcher = vi.fn<FetchLike>(async (url) => {
+      const slug = /repos\/([^/]+\/[^/]+)\//.exec(url)![1];
+      if (url.includes('/releases/latest')) {
+        return jsonResponse({ tag_name: 'v0.26.0', zipball_url: `https://api.github.com/repos/${slug}/zipball/v0.26.0` });
+      }
+      const extraFiles = [{ relPath: 'src/Modules/Source.lua', content: `-- ${slug}` }];
+      return binaryResponse(makeMinimalPobArchive('repo-root/', '1_0', { manifestVersion: '0.26.0', extraFiles }));
+    });
+    let repo = 'some/fork';
+    const engine = createFakeEngine();
+    const updater = new PobRuntimeUpdater(tmp, db, fetcher, engine, () => repo, vi.fn(), writeBundle(tmp));
+    const runtimeDir = path.join(tmp, 'pob-runtime', '0.26.0');
+    const source = () => fs.readFileSync(path.join(runtimeDir, 'src/Modules/Source.lua'), 'utf8');
+    await updater.ensureActiveRuntimeInstalled();
+    await updater.installLatestUpdate();
+    expect(source()).toBe('-- some/fork');
+
+    repo = official;
+    const checked = await updater.checkForUpdates();
+    expect(checked.updateStatus).toBe('update-available');
+    expect(checked.detail).toContain('came from another repository');
+
+    // A replacement that does not start leaves the fork's files and record in place.
+    const forkRecord = db.getActivePobRuntimeVersion();
+    vi.mocked(engine.ensureStarted).mockRejectedValueOnce(new Error('boot error'));
+    expect(await updater.installLatestUpdate()).toMatchObject({ updateStatus: 'error', activeVersion: '0.26.0' });
+    expect(source()).toBe('-- some/fork');
+    expect(db.getActivePobRuntimeVersion()).toEqual(forkRecord);
+
+    // The old worker is stopped while the old files are still in place; the new one gets the new files.
+    vi.mocked(engine.dispose).mockClear();
+    vi.mocked(engine.dispose).mockImplementationOnce(() => expect(source()).toBe('-- some/fork'));
+    vi.mocked(engine.ensureStarted).mockImplementationOnce(async (_dir, version) => {
+      expect(engine.dispose).toHaveBeenCalledTimes(1);
+      expect(source()).toBe(`-- ${official}`);
+      return { version, treeVersion: '1_0' };
+    });
+    // A read while the files are being swapped waits instead of activating another version.
+    let read: ReturnType<typeof updater.ensureActiveRuntimeInstalled> | undefined;
+    const rename = fs.promises.rename.bind(fs.promises);
+    vi.spyOn(fs.promises, 'rename').mockImplementationOnce(async (from, to) => {
+      await rename(from, to);
+      read = updater.ensureActiveRuntimeInstalled();
+    });
+    expect(await updater.installLatestUpdate()).toMatchObject({ updateStatus: 'ready', activeVersion: '0.26.0' });
+    expect((await read)?.version).toBe('0.26.0');
+    expect(source()).toBe(`-- ${official}`);
+    expect((await updater.checkForUpdates()).updateStatus).toBe('up-to-date');
+  });
+
   it('refuses activation and preserves previous runtime when smoke verification fails', async () => {
     const tmp = makeTempDir('pob-smoke-fail-');
     const db = makeDb();
