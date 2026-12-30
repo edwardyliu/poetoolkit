@@ -46,10 +46,8 @@ if (acquireSingleInstanceLock()) {
 
 app.on('window-all-closed', () => {
   resources.debug?.logger.log('info', 'APP', 'window-all-closed');
-  releaseMainResources(resources);
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  // On macOS too: nothing recreates the window. `will-quit` below releases the resources.
+  app.quit();
 });
 
 app.on('will-quit', () => {

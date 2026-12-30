@@ -150,8 +150,8 @@ Every rejection is a {js:obj}`PluginRegistryError` with a stable code; see
 ### The Main process
 
 `apps/desktop/src/main/index.ts` only wires the Electron app lifecycle: it calls `bootstrap()`
-once Electron is ready and releases the long-lived resources on `window-all-closed` and
-`will-quit`. Everything else is split into modules that never keep module-level mutable state.
+once Electron is ready, quits when the last window closes (on macOS too), and releases the
+long-lived resources on `will-quit`. Everything else is split into modules that never keep module-level mutable state.
 Instead, `bootstrap.ts` builds one {js:obj}`MainContext` (the plugin registry, settings store,
 `LocalSqliteStore`, native bridge, network {js:obj}`MainServices`, dev logger, mutable
 {js:obj}`MainRuntimeState`, and a main-window getter) and passes it to each module:

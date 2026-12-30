@@ -34,6 +34,7 @@ import {
   POB_LUA_COMPAT_PRELUDE,
   transpilePobLua,
 } from './lua-transpiler.js';
+import { capWasmMemory, LUA_MEMORY_MAX_PAGES } from './wasm-memory.js';
 
 /** RPC request sent from Main to the PoB Lua worker. */
 export type PobWorkerRequest =
@@ -75,8 +76,28 @@ export type PobWorkerRequest =
 /** RPC response sent from the PoB Lua worker back to Main. */
 export type PobWorkerResponse =
   | { id: number; ok: true; result: unknown }
-  | { id: number; ok: false; error: string };
+  | {
+      id: number;
+      ok: false;
+      error: string;
+      /** The Lua VM ran out of memory: it keeps that memory and may be damaged, so replace the worker. */
+      outOfMemory?: boolean;
+    };
 
+/**
+ * Memory size from which any error counts as out of memory. A failed allocation often surfaces as
+ * something else, such as `memory access out of bounds`. Normal calculations stay far below this.
+ */
+const OUT_OF_MEMORY_BYTES = LUA_MEMORY_MAX_PAGES * 65_536 * 0.75;
+
+/**
+ * Frees unused memory once Lua holds more than 256 MB. PoB tells Lua to collect only when the heap
+ * has grown fourfold, which would reach the memory limit after some dozen calculations.
+ */
+const COLLECT_GARBAGE_SCRIPT = 'if collectgarbage("count") > 256 * 1024 then collectgarbage() end';
+
+/** Current size of the Lua VM's memory. It never shrinks. */
+let luaMemoryBytes = (): number => 0;
 let engine: LuaEngine | null = null;
 let activeRuntimeDir = '';
 let activeRuntimeVersion = '';
@@ -177,8 +198,10 @@ async function initRuntime(
   }
   const vm = await LuaEngine.create({
     version: '5.2.4',
-    wasmSource: wasmBytes,
+    // Only after the digest check above, which must see the original bytes.
+    wasmSource: capWasmMemory(wasmBytes, LUA_MEMORY_MAX_PAGES),
   });
+  luaMemoryBytes = () => vm['memory'].buffer.byteLength;
 
   try {
     vm.setGlobal('__host_debug', Boolean(debug));
@@ -425,11 +448,21 @@ if (parentPort) {
         parentPort?.postMessage({ id: req.id, ok: true, result } satisfies PobWorkerResponse);
       })
       .catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        const outOfMemory = message.includes('not enough memory') || luaMemoryBytes() >= OUT_OF_MEMORY_BYTES;
         parentPort?.postMessage({
           id: req.id,
           ok: false,
-          error: err instanceof Error ? err.message : String(err),
+          error: outOfMemory ? `The PoB engine ran out of memory: ${message}` : message,
+          outOfMemory,
         } satisfies PobWorkerResponse);
+      })
+      .then(() => {
+        // After the reply, so that nobody waits for it.
+        engine?.doString(COLLECT_GARBAGE_SCRIPT);
+      })
+      .catch(() => {
+        // Only a VM that ran out of memory fails here, and Main replaces that worker.
       });
   });
 }

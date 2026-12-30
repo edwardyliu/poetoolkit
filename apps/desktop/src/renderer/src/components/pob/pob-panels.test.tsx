@@ -204,6 +204,167 @@ it.each([
   expect(view.all().some((n) => n.type === 'canvas')).toBe(true);
 });
 
+// ---- Passive tree versions ----
+
+const versioned = (id: string, treeVersion: string, nodes = [1]): PobBuildDocument => ({
+  ...blank, id, treeSpecs: [{ ...spec, treeVersion, nodes, plannedNodes: [2] }],
+});
+/** Main's answer: the asked version, or the latest tree for one it does not know. */
+const treeOf = (version?: string) =>
+  ({ ...(graph as object), version: ['0_4', '1_0'].includes(version ?? '') ? version : '1_0' }) as never;
+const askedTrees = () => api.pobGetTreeGraph.mock.calls.map(([version]) => version);
+const drawn = (view: ReturnType<typeof mount>) =>
+  view.all().filter((n) => n.type === 'canvas').map((n) => (n.props.graph as { version: string }).version);
+
+it.each([
+  ['panel', () => <PobPanel />],
+  ['overlay', () => <PassiveTreeOverlay />],
+  ['HUD', () => <NextPassiveNodesHud />],
+] as const)('loads the tree version of the build shown in the %s and follows a build switch', async (where, element) => {
+  store.setState({ pobActiveBuild: versioned('a', '0_4') });
+  api.pobGetTreeGraph.mockImplementation(async (version) => treeOf(version));
+  const view = mount(element());
+  if (where === 'panel') view.click('Passives (1)');
+  // What each view draws from the tree: the canvas, or the HUD's list of nodes.
+  const shows = () => (where === 'HUD' ? view.text().includes('Node 2') : drawn(view).length > 0);
+  await view.settle();
+  expect(askedTrees()).toEqual(['0_4']);
+  expect(shows()).toBe(true);
+  store.setState({ pobActiveBuild: versioned('b', '1_0') });
+  expect(shows()).toBe(false);
+  await view.settle();
+  expect(shows()).toBe(true);
+  await view.settle();
+  expect(askedTrees()).toEqual(['0_4', '1_0']);
+  expect(store.getState().pobTreeGraph?.version).toBe('1_0');
+});
+
+it('plans a migration on the tree of the To Stage, not on that of the stage on screen', async () => {
+  const [early] = versioned('a', '0_4').treeSpecs;
+  const [late] = versioned('a', '1_0', [1, 2]).treeSpecs;
+  // Node 2 exists only in the newer tree, as a notable, which the plan names.
+  const [first, second] = (graph as unknown as { nodes: object[] }).nodes;
+  api.pobGetTreeGraph.mockImplementation(async (version) => ({
+    ...(treeOf(version) as object),
+    nodes: version === '0_4' ? [{ ...first, neighbors: [] }] : [first, { ...second, kind: 'notable', neighbors: [1] }],
+  }));
+  store.setState({ pobActiveBuild: { ...blank, treeSpecs: [early, late] } });
+  const view = mount(<PobPanel />);
+  view.click('Migrate Guide');
+  await view.settle();
+  view.click('Earlier Stage (2)');
+  const [, to] = view.all().filter((n) => n.type === 'select' && n.props.value !== undefined).slice(-2);
+  (to.props.onChange as (e: unknown) => void)({ target: { value: '1' } });
+  await view.settle();
+  expect(askedTrees()).toEqual(['0_4', '1_0']);
+  expect(store.getState().pobTreeGraph?.version).toBe('0_4');
+  expect(view.text()).toContain('Node 2');
+  // The HUD follows the early stage, whose tree lacks the node.
+  expect(view.get('Queue 1 Nodes to HUD').props.disabled).toBe(true);
+});
+
+it('reloads the tree of the To Stage after a reinstall, and after a failed load', async () => {
+  const [early] = versioned('a', '0_4').treeSpecs;
+  const [late] = versioned('a', '1_0', [1, 2]).treeSpecs;
+  store.setState({ pobActiveBuild: { ...blank, treeSpecs: [early, late] }, pobTreeGraph: treeOf('0_4') });
+  api.pobGetTreeGraph.mockRejectedValueOnce(new Error('Timed out.')).mockImplementation(async (v) => treeOf(v));
+  const view = mount(<Guide />);
+  view.click('Earlier Stage (2)');
+  const showToStage = async (index: string) => {
+    const to = view.all().filter((n) => n.type === 'select')[1];
+    (to.props.onChange as (e: unknown) => void)({ target: { value: index } });
+    await view.settle();
+    await view.settle();
+  };
+  await showToStage('1');
+  expect(view.text()).toContain('Timed out.');
+  await showToStage('0');
+  await showToStage('1');
+  expect(view.text()).not.toContain('Timed out.');
+  expect(askedTrees()).toEqual(['1_0', '1_0']);
+
+  // The same release from another repository keeps the version.
+  for (const updateStatus of ['verifying-smoke', 'ready'] as const) {
+    store.setState({ pobRuntimeStatus: { ...store.getState().pobRuntimeStatus, updateStatus } });
+    await view.settle();
+  }
+  await view.settle();
+  expect(askedTrees()).toEqual(['1_0', '1_0', '1_0']);
+});
+
+it('shows why the tree of the To Stage could not be loaded', async () => {
+  const [early] = versioned('a', '0_4').treeSpecs;
+  const [late] = versioned('a', '1_0', [1, 2]).treeSpecs;
+  store.setState({ pobActiveBuild: { ...blank, treeSpecs: [early, late] }, pobTreeGraph: treeOf('0_4') });
+  api.pobGetTreeGraph.mockRejectedValue(new Error('No runtime installed.'));
+  const view = mount(<Guide />);
+  view.click('Earlier Stage (2)');
+  const [, to] = view.all().filter((n) => n.type === 'select');
+  (to.props.onChange as (e: unknown) => void)({ target: { value: '1' } });
+  await view.settle();
+  await view.settle();
+  expect(askedTrees()).toEqual(['1_0']);
+  expect(view.text()).toContain('No runtime installed.');
+});
+
+it('does not reload the tree in turns when the overlay diff shows a stage of another version', async () => {
+  const [early] = versioned('a', '0_4').treeSpecs;
+  const [late] = versioned('a', '1_0', [1, 2]).treeSpecs;
+  store.setState({ pobActiveBuild: { ...blank, treeSpecs: [early, late] } });
+  api.pobGetTreeGraph.mockImplementation(async (version) => treeOf(version));
+  const panel = mount(<PobPanel />);
+  panel.click('Passives (1)');
+  await panel.settle();
+  store.getState().setPobTreeCompareOverride({ label: 'Early', nodes: [1], specIndex: 1 });
+  store.getState().setPobTreeOverlayOpen(true);
+  const overlay = mount(<PassiveTreeOverlay />);
+  for (let i = 0; i < 4; i++) {
+    await overlay.settle();
+    await panel.settle();
+  }
+  expect(askedTrees()).toEqual(['0_4', '1_0']);
+  expect([drawn(overlay), drawn(panel)]).toEqual([['1_0'], []]);
+  store.getState().setPobTreeOverlayOpen(false);
+  overlay.unmount();
+  panel.text();
+  await panel.settle();
+  expect(askedTrees()).toEqual(['0_4', '1_0', '0_4']);
+  expect(drawn(panel)).toEqual(['0_4']);
+});
+
+it('loads the tree of a build chosen while another load runs, also when that load fails', async () => {
+  let fail: (err: Error) => void = () => {};
+  api.pobGetTreeGraph
+    .mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }))
+    .mockImplementation(async (version) => treeOf(version));
+  store.setState({ pobActiveBuild: versioned('a', '0_4') });
+  const view = mount(<PassiveTreeOverlay />);
+  store.setState({ pobActiveBuild: versioned('b', '1_0') });
+  await view.settle();
+  expect(askedTrees()).toEqual(['0_4']);
+  fail(new Error('Timed out.'));
+  await view.settle();
+  await view.settle();
+  expect(askedTrees()).toEqual(['0_4', '1_0']);
+  expect(drawn(view)).toEqual(['1_0']);
+});
+
+it('asks once for a tree version that is unknown or fails to load, until the runtime changes', async () => {
+  store.setState({ pobActiveBuild: versioned('a', '9_9') });
+  api.pobGetTreeGraph.mockImplementation(async (version) => treeOf(version));
+  const view = mount(<PassiveTreeOverlay />);
+  for (let i = 0; i < 3; i++) await view.settle();
+  expect(askedTrees()).toEqual(['9_9']);
+  expect(drawn(view)).toEqual(['1_0']);
+
+  // What a new runtime does to the store.
+  api.pobGetTreeGraph.mockRejectedValue(new Error('No tree.'));
+  store.setState({ pobTreeGraph: null, pobTreeError: null });
+  for (let i = 0; i < 3; i++) await view.settle();
+  expect(askedTrees()).toEqual(['9_9', '9_9']);
+  expect(view.text()).toContain('No tree.');
+});
+
 it('keeps both config toggles made before the first recalculation returns', () => {
   show(blank);
   api.pobSaveBuild.mockReturnValue(new Promise(() => {}));
@@ -238,6 +399,36 @@ it('keeps an equipped item when the config changes before the equip answers', as
     expect.objectContaining({ items: [item], notes: 'for A', config: expect.objectContaining({ enemyIsBoss: 'Uber' }) }),
     { recalculate: false },
   );
+});
+
+it('keeps a gem name typed during a save, and gives a name back only when nothing was saved', async () => {
+  show(blank);
+  let finish: (res: unknown) => void = () => {};
+  api.pobSaveBuild.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const view = mount(<PobPanel />);
+  view.click('Skills & Config (0)');
+  const typed = () => view.get('Skill gem name').props.value;
+  const add = (name: string) => {
+    view.change('Skill gem name', { value: name });
+    view.click('Add Skill');
+  };
+  add('Spark');
+  view.change('Skill gem name', { value: 'Frostbolt' });
+  await view.settle();
+  finish({ doc: api.pobSaveBuild.mock.calls[0][0], summary: null, builds: [] });
+  await view.settle();
+  expect(typed()).toBe('Frostbolt');
+  expect(store.getState().pobActiveBuild?.skillGroups.map((g) => g.label)).toEqual(['Spark']);
+
+  api.pobSaveBuild.mockRejectedValueOnce(new Error('disk full'));
+  add('Arc');
+  await view.settle();
+  expect(typed()).toBe('Arc');
+
+  api.pobSaveBuild.mockImplementationOnce(async (doc) => ({ doc, summary: null, builds: [], warnings: ['Deferred'] }));
+  view.click('Add Skill');
+  await view.settle();
+  expect(typed()).toBe('');
 });
 
 it('shows no stray 0 for an item with quality 0', () => {

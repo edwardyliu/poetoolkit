@@ -7,9 +7,14 @@
  * @module
  */
 import {
+  CORRUPTED_LINE_RE,
+  findFlavourTextSection,
+  isMetadataOnlySection,
   parseAdvancedModHeader,
   parseRequiresLine,
   QUALITY_LINE_RE,
+  SANCTIFIED_LINE_RE,
+  SECTION_DIVIDER,
   splitItemLines,
   type AdvancedModHeader,
 } from '../item-parser/lines.js';
@@ -482,11 +487,11 @@ export function parsePobItemDetails(
     }
 
     // Status lines anywhere after header
-    if (/^Corrupted$/i.test(rawLine)) {
+    if (CORRUPTED_LINE_RE.test(rawLine)) {
       corrupted = true;
       continue;
     }
-    if (/^(?:Mirrored|Unidentified|Split|Cannot be Modified)$/i.test(rawLine)) {
+    if (SANCTIFIED_LINE_RE.test(rawLine) || /^(?:Mirrored|Unidentified|Split|Cannot be Modified)$/i.test(rawLine)) {
       continue;
     }
     if (REMINDER_LINE_RE.test(rawLine)) {
@@ -649,10 +654,42 @@ export function parsePobItemDetails(
   };
 }
 
+/** Property lines of a flask or charm, such as `Lasts 3 Seconds`. */
+const FLASK_PROPERTY_RE =
+  /^(?:Recovers .+ (?:over .+ Seconds?|Instantly)|Lasts .+ Seconds?|Consumes .+ Charges on use|Currently has .+ Charges?)$/i;
+
 /**
- * Strips PoE 2 `Ctrl+Alt+C` advanced modifier headers (`{ Prefix Modifier ... }`) and inline
- * `(min-max)` roll ranges from a clipboard item tooltip so upstream Path of Building's
- * `Item:ParseRaw()` parses every property, rune, implicit, and explicit roll cleanly.
+ * Removes the flavour text of a Unique copied from the game. Path of Building text and text that was
+ * cleaned before can also get here, and its last section can be the modifiers. So the text needs
+ * dividers, no `Implicits:` line, and a section of explicit modifiers above the flavour text.
+ */
+function dropFlavourText(lines: string[]): string[] {
+  if (lines.some((line) => /^Implicits:/i.test(line))) return lines;
+  const sections: string[][] = [[]];
+  for (const line of lines) {
+    if (line === SECTION_DIVIDER) sections.push([]);
+    else sections[sections.length - 1].push(line);
+  }
+  if (!sections[0].some((line) => /^Rarity: ?Unique$/i.test(line))) return lines;
+
+  const flavour = findFlavourTextSection(sections);
+  const hasExplicits = sections
+    .slice(1, Math.max(flavour, 1))
+    .some(
+      (section) =>
+        !isMetadataOnlySection(section) &&
+        !FLASK_PROPERTY_RE.test(section[0]) &&
+        section.some((line) => !/\((?:implicit|enchant|rune)\)$|^Grants Skill:/i.test(line)),
+    );
+  if (!hasExplicits) return lines;
+  sections.splice(flavour, 1);
+  return sections.flatMap((section, i) => (i === 0 ? section : [SECTION_DIVIDER, ...section]));
+}
+
+/**
+ * Strips PoE 2 `Ctrl+Alt+C` advanced modifier headers (`{ Prefix Modifier ... }`), inline
+ * `(min-max)` roll ranges, and the flavour text of a Unique from a clipboard item tooltip, so upstream
+ * Path of Building's `Item:ParseRaw()` parses every property, rune, implicit, and explicit roll cleanly.
  *
  * @param rawClipboardText - Raw item text copied from PoE 2 with `Ctrl+C` or `Ctrl+Alt+C`.
  * @returns Clean PoB-compatible item text block.
@@ -661,8 +698,7 @@ export function normalizeClipboardItemForPob(rawClipboardText: string): string {
   const out: string[] = [];
   let inEnchant = false;
 
-  for (const trimmed of splitItemLines(rawClipboardText)) {
-    if (!trimmed) continue;
+  for (const trimmed of dropFlavourText(splitItemLines(rawClipboardText).filter(Boolean))) {
     const header = parseAdvancedModHeader(trimmed);
     if (header || trimmed === '--------') inEnchant = header?.affixType === 'enchant';
     if (header) continue;

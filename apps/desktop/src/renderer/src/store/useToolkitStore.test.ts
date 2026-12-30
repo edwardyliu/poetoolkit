@@ -370,6 +370,27 @@ it('shows the build chosen last when an earlier choice answers late', async () =
   expect(store.getState().pobBuilds).toEqual([{ id: 'left' }]);
 });
 
+it('stays busy until the last of several PoB actions ends', async () => {
+  const imported = deferred();
+  vi.stubGlobal('window', {
+    poetoolkit: {
+      pobImportBuild: () => imported.promise,
+      pobSaveBuild: async (doc: unknown) => ({ doc, summary: null, builds: [] }),
+      pobEquipItem: async () => ({ doc: build, summary: null, builds: [] }),
+    },
+  });
+  store.setState({ pobActiveBuild: build });
+  const { pobImportBuild, pobSaveBuild, pobEquipItem } = store.getState();
+  const pending = pobImportBuild({ mode: 'xml', input: '<x/>' });
+  await pobSaveBuild((doc) => ({ ...doc, notes: 'x' }));
+  expect(store.getState().pobBusy).toBe(true);
+  await pobEquipItem({ buildId: 'a', slot: 'Helmet', rawOrPobItemText: 'x' });
+  expect(store.getState().pobBusy).toBe(true);
+  imported.resolve({ doc: build, summary: null, builds: [] });
+  await pending;
+  expect(store.getState().pobBusy).toBe(false);
+});
+
 it('reloads the passive tree after an install that keeps the runtime version', async () => {
   const { emit } = bridge();
   await store.getState().initialize();

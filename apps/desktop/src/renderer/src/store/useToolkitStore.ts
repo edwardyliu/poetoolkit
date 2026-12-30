@@ -62,6 +62,7 @@ import type {
 } from '../../../main/ipc-contract.js';
 import { logUiAction, setRendererDebugLogging } from '../lib/debug-log.js';
 import { errorMessage } from '../lib/utils.js';
+import { beginPobAction, endPobAction, pobTreeGraphFor, wantedPobTreeVersion } from './pob-state.js';
 
 /** A transient notification shown in HUD and Companion modes. */
 export interface ToastNotice {
@@ -242,6 +243,11 @@ export interface ToolkitState {
   pobActiveSummary: PobCalculationSummary | null;
   /** Loaded upstream PoE 2 passive tree graph for canvas & HUD guidance. */
   pobTreeGraph: PobTreeGraph | null;
+  /**
+   * Tree version asked for by the last load; `pobTreeGraph` and `pobTreeError` are its result. It
+   * differs from `pobTreeGraph.version` when the runtime lacks that version and sent its latest tree.
+   */
+  pobTreeVersion: string | null;
   /** `true` while the passive tree graph is loading from Main/Lua worker. */
   pobTreeLoading: boolean;
   /** Non-null when the last passive tree graph load failed (prevents automatic retry loops). */
@@ -266,6 +272,8 @@ export interface ToolkitState {
   pobTreeCompareOverride: { label: string; nodes: number[]; specIndex: number } | null;
   /** `true` while a PoB build mutation or calculation IPC call is in flight. */
   pobBusy: boolean;
+  /** Number of PoB actions in flight; `pobBusy` turns `false` when the last one ends. */
+  pobActionsRunning: number;
   /** Cached public/imported stash items. */
   stashSnapshot: StashSyncSnapshot | null;
   stashSyncing: boolean;
@@ -337,7 +345,11 @@ export interface ToolkitState {
   dismissPobItemDelta: () => void;
   /** Clears the active level-up pulse badge on the Next Passive Nodes HUD. */
   clearPobLevelUpPulse: () => void;
-  /** Loads the upstream PoE 2 passive skill tree graph (cached in Main SQLite). */
+  /**
+   * Loads the upstream PoE 2 passive skill tree graph (cached in Main SQLite), by default in the
+   * version of the stage on screen. Replaces a graph of another version. Returns `null` when the
+   * load failed or another one is still running.
+   */
   pobLoadTreeGraph: (treeVersion?: string) => Promise<PobTreeGraph | null>;
   /**
    * Creates a new blank PoB 2 build and shows it, unless `activate` is `false`. Returns `true` on
@@ -348,12 +360,13 @@ export interface ToolkitState {
    * Saves and optionally recalculates a modified PoB 2 build document. Pass a function to edit the
    * build on screen: it runs on the newest version, after any equip or tree edit Main is still
    * saving. The result is shown at once. Returns `true` when it saved without a warning, so callers
-   * do not replace a warning with their own toast.
+   * do not replace a warning with their own toast, `false` when it saved with a warning, and `null`
+   * when it did not save.
    */
   pobSaveBuild: (
     build: PobBuildDocument | ((current: PobBuildDocument) => PobBuildDocument),
     options?: { setActive?: boolean; recalculate?: boolean },
-  ) => Promise<boolean>;
+  ) => Promise<boolean | null>;
   /** Switches the active PoB 2 build. */
   pobSelectBuild: (id: string) => Promise<void>;
   /** Duplicates an existing PoB 2 build. */
@@ -600,6 +613,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   pobActiveBuild: null,
   pobActiveSummary: null,
   pobTreeGraph: null,
+  pobTreeVersion: null,
   pobTreeLoading: false,
   pobTreeError: null,
   fullViewportOverlayPluginId: null,
@@ -609,6 +623,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   nextPassivesHudHidden: false,
   pobTreeCompareOverride: null,
   pobBusy: false,
+  pobActionsRunning: 0,
   stashSnapshot: null,
   stashSyncing: false,
   stashDetectingAccount: false,
@@ -1208,7 +1223,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
     if (!open && get().pobTreeCompareOverride) {
       set({ pobTreeCompareOverride: null });
     }
-    if (open && !get().pobTreeGraph) {
+    if (open) {
       void get().pobLoadTreeGraph();
     }
   },
@@ -1219,15 +1234,14 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
 
   clearPobLevelUpPulse: () => set({ pobLevelUpPulse: null }),
 
-  pobLoadTreeGraph: async (treeVersion) => {
-    const existing = get().pobTreeGraph;
-    if (existing && (!treeVersion || existing.version === treeVersion)) {
-      return existing;
-    }
-    if (get().pobTreeLoading) return existing;
-    set({ pobTreeLoading: true, pobTreeError: null });
+  pobLoadTreeGraph: async (treeVersion = wantedPobTreeVersion(get())) => {
+    const existing = pobTreeGraphFor(get(), treeVersion);
+    if (existing) return existing;
+    // Views ask again when the running load ends and its graph is not the one they need.
+    if (get().pobTreeLoading) return null;
+    set({ pobTreeGraph: null, pobTreeVersion: treeVersion, pobTreeLoading: true, pobTreeError: null });
     try {
-      const graph = await window.poetoolkit.pobGetTreeGraph(treeVersion);
+      const graph = await window.poetoolkit.pobGetTreeGraph(treeVersion || undefined);
       set({ pobTreeGraph: graph, pobTreeLoading: false, pobTreeError: null });
       return graph;
     } catch (err) {
@@ -1241,7 +1255,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   pobCreateBuild: async (params) => {
     const activates = params?.activate !== false;
     const seq = activates ? ++pobSwitchSeq : pobSwitchSeq;
-    set({ pobBusy: true });
+    set(beginPobAction);
     try {
       const res = await window.poetoolkit.pobCreateBuild(params);
       set(activates ? applyPobSwitch(res, seq) : { pobBuilds: res.builds });
@@ -1251,7 +1265,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       get().showToast(errorMessage(err, 'Failed to create build.'), 'warn');
       return false;
     } finally {
-      set({ pobBusy: false });
+      set(endPobAction);
     }
   },
 
@@ -1262,11 +1276,11 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
     while (pobMainEdits.size > 0) await Promise.all(pobMainEdits);
     let doc: PobBuildDocument;
     if (typeof build === 'function') {
-      if (!id) return false;
+      if (!id) return null;
       const shown = get().pobActiveBuild;
       const current =
         shown?.id === id ? shown : (await window.poetoolkit.pobGetBuild(id).catch(() => null))?.doc;
-      if (!current) return false;
+      if (!current) return null;
       doc = build(current);
     } else {
       doc = build;
@@ -1275,7 +1289,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
     pobEditsInFlight++;
     // Optimistic: an edit made before Main answers builds on this one instead of dropping it.
     set((state) => ({
-      pobBusy: true,
+      ...beginPobAction(state),
       pobActiveBuild: state.pobActiveBuild?.id === doc.id ? doc : state.pobActiveBuild,
     }));
     try {
@@ -1289,29 +1303,29 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
     } catch (err) {
       get().showToast(errorMessage(err, 'Failed to save build.'), 'warn');
       await resyncPobBuild(seq, doc.id);
-      return false;
+      return null;
     } finally {
       pobEditsInFlight--;
-      set({ pobBusy: false });
+      set(endPobAction);
     }
   },
 
   pobSelectBuild: async (id) => {
     const seq = ++pobSwitchSeq;
-    set({ pobBusy: true });
+    set(beginPobAction);
     try {
       const res = await window.poetoolkit.pobSetActiveBuild(id);
       set(applyPobSwitch(res, seq));
     } catch (err) {
       get().showToast(errorMessage(err, 'Failed to switch active build.'), 'warn');
     } finally {
-      set({ pobBusy: false });
+      set(endPobAction);
     }
   },
 
   pobCloneBuild: async (id, newName) => {
     const seq = ++pobSwitchSeq;
-    set({ pobBusy: true });
+    set(beginPobAction);
     try {
       const res = await window.poetoolkit.pobCloneBuild(id, newName);
       set(applyPobSwitch(res, seq));
@@ -1319,13 +1333,13 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
     } catch (err) {
       get().showToast(errorMessage(err, 'Failed to clone build.'), 'warn');
     } finally {
-      set({ pobBusy: false });
+      set(endPobAction);
     }
   },
 
   pobDeleteBuild: async (id) => {
     const seq = ++pobSwitchSeq;
-    set({ pobBusy: true });
+    set(beginPobAction);
     try {
       const res = await window.poetoolkit.pobDeleteBuild(id);
       set({
@@ -1344,13 +1358,13 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
     } catch (err) {
       get().showToast(errorMessage(err, 'Failed to delete build.'), 'warn');
     } finally {
-      set({ pobBusy: false });
+      set(endPobAction);
     }
   },
 
   pobImportBuild: async (params) => {
     const seq = ++pobSwitchSeq;
-    set({ pobBusy: true });
+    set(beginPobAction);
     try {
       const res = await window.poetoolkit.pobImportBuild(params);
       set(applyPobSwitch(res, seq));
@@ -1365,13 +1379,13 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       get().showToast(errorMessage(err, 'Failed to import PoB build.'), 'warn');
       return false;
     } finally {
-      set({ pobBusy: false });
+      set(endPobAction);
     }
   },
 
   pobImportBuildFile: async () => {
     const seq = ++pobSwitchSeq;
-    set({ pobBusy: true });
+    set(beginPobAction);
     try {
       const res = await window.poetoolkit.pobImportBuildFile();
       if (!res) return false;
@@ -1387,13 +1401,13 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       get().showToast(errorMessage(err, 'Failed to import build file.'), 'warn');
       return false;
     } finally {
-      set({ pobBusy: false });
+      set(endPobAction);
     }
   },
 
   pobImportInGameBuildFile: async () => {
     const seq = ++pobSwitchSeq;
-    set({ pobBusy: true });
+    set(beginPobAction);
     try {
       const res = await window.poetoolkit.pobImportInGameBuildFile();
       if (!res) return false;
@@ -1409,12 +1423,12 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       get().showToast(errorMessage(err, 'Failed to import .build file.'), 'warn');
       return false;
     } finally {
-      set({ pobBusy: false });
+      set(endPobAction);
     }
   },
 
   pobExportBuild: async (buildId, format, specIndex) => {
-    set({ pobBusy: true });
+    set(beginPobAction);
     try {
       const res = await window.poetoolkit.pobExportBuild({ buildId, format, specIndex });
       await window.poetoolkit.copyText(res.payload);
@@ -1435,7 +1449,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       get().showToast(errorMessage(err, 'Failed to export build.'), 'warn');
       return null;
     } finally {
-      set({ pobBusy: false });
+      set(endPobAction);
     }
   },
 
@@ -1453,7 +1467,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   },
 
   pobExportInGameBuildFile: async (buildId, options) => {
-    set({ pobBusy: true });
+    set(beginPobAction);
     try {
       const res = await window.poetoolkit.pobExportInGameBuildFile({
         buildId,
@@ -1473,12 +1487,12 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
     } catch (err) {
       get().showToast(errorMessage(err, 'Failed to save .build file.'), 'warn');
     } finally {
-      set({ pobBusy: false });
+      set(endPobAction);
     }
   },
 
   pobSyncToBuildPlanner: async (params) => {
-    set({ pobBusy: true });
+    set(beginPobAction);
     try {
       const res = await window.poetoolkit.pobSyncToBuildPlanner(params);
       const count = res.files.length;
@@ -1495,12 +1509,12 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       get().showToast(errorMessage(err, 'Failed to sync to PoE 2 BuildPlanner.'), 'warn');
       return null;
     } finally {
-      set({ pobBusy: false });
+      set(endPobAction);
     }
   },
 
   pobCalculateBuild: async (buildId) => {
-    set({ pobBusy: true });
+    set(beginPobAction);
     try {
       const res = await window.poetoolkit.pobCalculateBuild(buildId);
       if (get().pobActiveBuild?.id === res.buildId) {
@@ -1509,37 +1523,43 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
     } catch (err) {
       get().showToast(errorMessage(err, 'Calculation failed.'), 'warn');
     } finally {
-      set({ pobBusy: false });
+      set(endPobAction);
     }
   },
 
   pobEquipItem: async (params) => {
-    set({ pobBusy: true });
-    const ok = await runPobMainEdit(
-      () => window.poetoolkit.pobEquipItem(params),
-      params.buildId,
-      'Failed to equip item.',
-    );
-    if (ok) get().showToast(`Equipped item to ${params.slot}`, 'success');
-    set({ pobBusy: false });
-    return ok;
+    set(beginPobAction);
+    try {
+      const ok = await runPobMainEdit(
+        () => window.poetoolkit.pobEquipItem(params),
+        params.buildId,
+        'Failed to equip item.',
+      );
+      if (ok) get().showToast(`Equipped item to ${params.slot}`, 'success');
+      return ok;
+    } finally {
+      set(endPobAction);
+    }
   },
 
   pobEquipClipboardItem: async (slot) => {
-    set({ pobBusy: true });
-    const buildId = get().pobActiveBuild?.id;
-    const ok = await runPobMainEdit(
-      () => window.poetoolkit.pobEquipClipboardItem({ buildId, slot }),
-      buildId,
-      'Unable to equip clipboard item.',
-    );
-    if (ok) {
-      get().showToast(
-        slot ? `Equipped clipboard item into ${slot}` : 'Equipped clipboard item into build',
-        'success',
+    set(beginPobAction);
+    try {
+      const buildId = get().pobActiveBuild?.id;
+      const ok = await runPobMainEdit(
+        () => window.poetoolkit.pobEquipClipboardItem({ buildId, slot }),
+        buildId,
+        'Unable to equip clipboard item.',
       );
+      if (ok) {
+        get().showToast(
+          slot ? `Equipped clipboard item into ${slot}` : 'Equipped clipboard item into build',
+          'success',
+        );
+      }
+    } finally {
+      set(endPobAction);
     }
-    set({ pobBusy: false });
   },
 
   pobUpdatePassives: (params) =>

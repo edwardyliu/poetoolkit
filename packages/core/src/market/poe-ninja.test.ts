@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PoeNinjaEconomyService, type FetchLike } from './poe-ninja.js';
 import { normalizeCurrencyToExalted } from './estimator.js';
 import { parsePoE2Item } from '../item-parser/parser.js';
@@ -195,6 +195,36 @@ describe('PoeNinjaEconomyService', () => {
     // Another league must not inherit them
     expect((await svc.refresh('Hardcore')).error).toContain('UniqueJewels HTTP 429');
     expect(svc.lookupByName('Jewel')).toBeUndefined();
+  });
+
+  it('stops after a request that times out and keeps the prices of the remaining categories', async () => {
+    let stalled = false;
+    const requested: string[] = [];
+    const svc = new PoeNinjaEconomyService((url, init) => {
+      const type = new URL(url).searchParams.get('type')!;
+      requested.push(type);
+      if (stalled && type === 'Runes') {
+        return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+      }
+      if (type === 'Currency') return Promise.resolve(makeRes(true, 200, { lines: [{ id: 'Divine Orb', primaryValue: stalled ? 500 : 400 }] }));
+      if (type === 'UniqueJewels') return Promise.resolve(makeRes(true, 200, { lines: [{ name: 'Jewel', exaltedValue: 7 }] }));
+      return Promise.resolve(makeRes(false, 404, {}));
+    });
+    await svc.refresh('Standard');
+
+    stalled = true;
+    requested.length = 0;
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 5);
+      return controller.signal;
+    });
+    const partial = await svc.refresh('Standard');
+    timeout.mockRestore();
+    expect(requested).toEqual(['Currency', 'Runes']);
+    expect(partial.error).toBe('poe.ninja Runes timed out');
+    expect(svc.lookupByName('Divine Orb')?.exaltedValue).toBe(500);
+    expect(svc.lookupByName('Jewel')?.exaltedValue).toBe(7);
   });
 
   it('retains fallback snapshot and reports error gracefully when offline', async () => {

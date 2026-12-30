@@ -16,6 +16,9 @@ import {
 } from '../market/urls.js';
 import { setExpiring } from '../ttl-map.js';
 
+/** Aborts a stalled request, including its body. */
+const REQUEST_TIMEOUT_MS = 15_000;
+
 /** One poe2wiki.net search result, with companion lookup links. */
 export interface WikiSearchHit {
   pageId: number;
@@ -118,6 +121,7 @@ export class Poe2WikiClient {
           Accept: 'application/json',
           'User-Agent': POETOOLKIT_USER_AGENT,
         },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (!res.ok) return [];
       const json = (await res.json()) as {
@@ -170,6 +174,7 @@ export class Poe2WikiClient {
           Accept: 'application/json',
           'User-Agent': POETOOLKIT_USER_AGENT,
         },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (!res.ok) return null;
       const json = (await res.json()) as {

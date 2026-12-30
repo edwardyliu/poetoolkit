@@ -1222,18 +1222,37 @@ function __poetoolkit_boot()
   })
 end
 
+-- Whether the last build loaded without an error or a message.
+local lastBuildClean = true
+
 function __poetoolkit_calculate(xmlText, runtimeVer)
   local t0 = GetTime()
+  local main = __mainObject__.main
   __mainObject__.promptMsg = nil
-  __mainObject__.main:SetMode("BUILD", false, "PoEToolkit", xmlText)
+  if not lastBuildClean then
+    -- PoB closes the previous build before it loads the next one. That fails for a half-loaded build,
+    -- and its leftovers break every later build, so start from a fresh build screen.
+    main.mode, main.newMode, main.popups = nil, nil, {}
+    main.modes["BUILD"] = LoadModule("Modules/Build")
+  end
+  lastBuildClean = false
+  local previousCalcsTab = main.modes["BUILD"].calcsTab
+  main:SetMode("BUILD", false, "PoEToolkit", xmlText)
   __mainObject__:OnFrame()
   if __mainObject__.promptMsg then
     local err = tostring(__mainObject__.promptMsg)
     __mainObject__.promptMsg = nil
     error("PoB build load error: " .. err)
   end
+  local calcsTab = main.modes["BUILD"].calcsTab
+  -- PoB can refuse a build without an error, and then the numbers of the previous build remain.
+  if not calcsTab or calcsTab == previousCalcsTab or not calcsTab.mainOutput then
+    error("PoB build load error: this Path of Building version cannot load the build.")
+  end
   local elapsed = math.max(0, GetTime() - t0)
-  return jsonEncode(extractSummary(runtimeVer, elapsed))
+  local summary = jsonEncode(extractSummary(runtimeVer, elapsed))
+  lastBuildClean = main.mode == "BUILD" and not main.popups[1]
+  return summary
 end
 
 function __poetoolkit_export_tree(requestedVersion, runtimeVer)
