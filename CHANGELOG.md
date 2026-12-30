@@ -59,7 +59,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PoEToolkit shows an error message when it cannot start. A damaged local database is set aside as `poetoolkit.corrupt-<time>.sqlite` and replaced, with settings restored from their JSON copy.
 - Settings that fail validation are backed up, and only the invalid ones are reset to their defaults.
 - The pathofexile.com sign-in window closes with a message when the page cannot be loaded, and web pages can no longer use the camera, microphone, location, or notifications.
-- The Price Check hint names the hotkey you have set instead of always saying Ctrl+D.
+- The Price Check hints and the **Tree Overlay** tooltip name the hotkey you have set instead of always the default one.
 - Debug logs no longer contain your account name or the paths of the log and `Client.txt` files.
 - Trade searches and stash sync respect every GGG rate-limit window and any active cooldown, so quick repeated price checks no longer risk a long lockout. When the wait is long, the price check shows the remaining time instead of hanging, and a stalled connection no longer blocks later requests.
 - Prices no longer mix leagues when poe.ninja is unreachable after a league switch, a single failed poe.ninja category keeps its last known prices, and exchange rates are correct when poe.ninja lists prices in Divine or Chaos Orbs.
@@ -122,6 +122,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Settings: the overlay opacity slider reaches 100% and the 94% default, and goes down to 45%.
 - Align Rail: stash rows can be marked Public with the keyboard (arrow keys to move, Space to toggle).
 - Offline demo: **Auto-Detect** for the league or account no longer breaks the page or asks you to sign in.
+- PoB: changing the config, skills, stage or notes right after equipping an item no longer removes that item. Equipping also finishes without waiting for the calculation, and a message says when the calculation fails.
+- PoB: error messages no longer start with "Error invoking remote method".
+- PoB gear view: items with 0 quality no longer show a stray 0 next to the item level.
+- Price check: the minimum DPS that **Exact Base** adds to weapon searches is shown.
+- Wiki: the search box names the site that Enter opens.
+- Regex search: the setting that clears the Stash Rail arrows now says that any zone change clears them.
+- README: hotkeys are described correctly. They work in every program, not only in the game, and can be changed.
+- Plugin guide: the tutorial plugin keeps timing zones while you play, and its number setting can be typed into.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

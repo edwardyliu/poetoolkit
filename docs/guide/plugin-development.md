@@ -199,9 +199,13 @@ Create `apps/desktop/src/renderer/src/plugins/session-tracker-plugin.tsx`. A des
 panel and a Settings tab; HUD widgets are optional. This exact code was compiled against the
 current renderer API when this guide was written.
 
+While you play, the host mounts only HUD widgets, and it unmounts those when a panel opens. The
+session therefore lives in a small store outside the components, which follows the current zone.
+
 ```tsx
 import { useEffect, useState } from 'react';
 import { RotateCcw, Timer } from 'lucide-react';
+import { create } from 'zustand';
 import {
   DEFAULT_SESSION_TRACKER_CONFIG,
   formatDurationMs,
@@ -211,6 +215,7 @@ import {
   type SessionState,
   type SessionTrackerConfig,
 } from '@poetoolkit/core';
+import { DraftInput } from '../components/DraftInput.js';
 import { useToolkitStore } from '../store/useToolkitStore.js';
 import {
   defineRendererPlugin,
@@ -224,26 +229,39 @@ function useSessionTrackerConfig(): SessionTrackerConfig {
   return snapshot?.config ?? DEFAULT_SESSION_TRACKER_CONFIG;
 }
 
+/** The session, shared by the HUD badge and the panel. */
+const useSession = create<SessionState>(() => INITIAL_SESSION_STATE);
+
+/** Times zones for as long as the app runs. Disabling the plugin drops the unfinished run. */
+const unsubscribe = useToolkitStore.subscribe((state) => {
+  const plugin = state.getPluginSnapshot<SessionTrackerConfig>('session-tracker');
+  const zone = plugin?.enabled ? state.currentZone : null;
+  if (zone === useSession.getState().activeZone) return;
+  useSession.setState((session) =>
+    plugin && zone ? recordZoneChange(session, zone, Date.now(), plugin.config) : { activeZone: null },
+  );
+});
+// Hot reload in `npm run dev` runs this file again: drop the old subscription first.
+import.meta.hot?.dispose(unsubscribe);
+
 /** Click-through HUD badge: rendered over the game only in `hud-passthrough` mode. */
 function SessionTimerHudWidget() {
   const config = useSessionTrackerConfig();
-  const currentZone = useToolkitStore((s) => s.currentZone);
-  const [enteredAtMs, setEnteredAtMs] = useState(() => Date.now());
+  const { activeZone, enteredAtMs } = useSession();
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  useEffect(() => setEnteredAtMs(Date.now()), [currentZone]);
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
 
-  if (!config.showHudTimer || !currentZone) return null;
-  if (config.ignoreHubZones && isPoE2VendorHubZone(currentZone)) return null;
+  if (!config.showHudTimer || !activeZone) return null;
+  if (config.ignoreHubZones && isPoE2VendorHubZone(activeZone)) return null;
 
   return (
     <div className="pointer-events-none fixed right-4 top-11 inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-obsidian-950/75 px-3 py-1 font-mono text-[11px] text-amber-200 backdrop-blur-sm">
       <Timer className="h-3 w-3 text-amber-400" />
-      <span>{currentZone}</span>
+      <span>{activeZone}</span>
       <span className="font-bold text-zinc-100">{formatDurationMs(nowMs - enteredAtMs)}</span>
     </div>
   );
@@ -251,18 +269,7 @@ function SessionTimerHudWidget() {
 
 /** Main panel: Companion window and the in-game floating card. */
 function SessionTrackerPanel({ compactOverlay }: RendererPluginPanelProps) {
-  const config = useSessionTrackerConfig();
-  const [session, setSession] = useState<SessionState>(INITIAL_SESSION_STATE);
-
-  // Subscribe to Client.txt events; the returned function unsubscribes on unmount.
-  useEffect(
-    () =>
-      window.poetoolkit.onGameLogEvent((event) => {
-        if (event.type !== 'zone-entered') return;
-        setSession((prev) => recordZoneChange(prev, event.zoneName, Date.now(), config));
-      }),
-    [config],
-  );
+  const session = useSession();
 
   return (
     <div className={compactOverlay ? 'space-y-1.5 text-xs' : 'space-y-2 text-sm'}>
@@ -318,12 +325,13 @@ function SessionTrackerSettingsTab({
       </label>
       <label className="flex items-center justify-between">
         <span>Runs to keep (5-200)</span>
-        <input
+        {/* Saves on blur or Enter: half-typed numbers would fail the schema. */}
+        <DraftInput
           type="number"
           min={5}
           max={200}
-          value={cfg.maxHistoryEntries}
-          onChange={(e) => void onUpdateConfig({ maxHistoryEntries: Number(e.target.value) })}
+          value={String(cfg.maxHistoryEntries)}
+          onCommit={(text) => void onUpdateConfig({ maxHistoryEntries: Number(text) })}
         />
       </label>
     </div>
@@ -360,8 +368,9 @@ Things to know about the renderer side:
   {js:obj}`ToolkitState` is in the API reference.
 - `onUpdateConfig(patch)` goes to Main, is validated by your schema, and comes back as a new
   snapshot. Invalid values show a warning toast and are not stored.
-- Component state is lost when a panel unmounts (for example when the overlay closes). State that
-  must survive belongs in Main or SQLite; see {doc}`extending-the-host`.
+- Component state is lost when a panel unmounts (for example when the overlay closes). Keep it in
+  a store outside the component, like `useSession`. State that must survive a restart belongs in
+  Main or SQLite; see {doc}`extending-the-host`.
 - Talk to Main only through `window.poetoolkit` ({js:obj}`PoeToolkitDesktopApi`); the renderer
   has no Node access.
 
@@ -376,6 +385,7 @@ Things to know about the renderer side:
    ```
 
    Pick a default no other action uses; {js:obj}`HotkeyConfigSchema` lists the ones taken.
+   Hotkeys work in every program, not only in the game, so avoid common shortcuts.
 
    {js:obj}`PluginHotkeyAction` derives from the schema's keys, so `'sessionTracker'` is now a
    valid action.
