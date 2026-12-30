@@ -123,6 +123,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Align Rail: stash rows can be marked Public with the keyboard (arrow keys to move, Space to toggle).
 - Offline demo: **Auto-Detect** for the league or account no longer breaks the page or asks you to sign in.
 - League detection reads only trade whispers and the game's own log lines, so a chat message such as "died in hardcore" no longer switches your league.
+- Importing an in-game `.build` file no longer fails when an unknown Unique has a long note or an unknown gem has a long ID.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
