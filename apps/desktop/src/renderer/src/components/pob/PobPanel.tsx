@@ -118,6 +118,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
   const [newBuildClass, setNewBuildClass] = useState<string>('Ranger');
   const [newBuildLevel, setNewBuildLevel] = useState<number>(1);
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Gear paste modal & stats display state
   const [pasteItemSlot, setPasteItemSlot] = useState<string | null>(null);
@@ -136,6 +137,11 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
   const [snapshots, setSnapshots] = useState<PobBuildSnapshotRecord[]>([]);
   const [snapshotLabel, setSnapshotLabel] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
+
+  // A delete confirmation belongs to the build and tab it was opened on.
+  useEffect(() => {
+    setConfirmDeleteId(null);
+  }, [pobActiveBuild?.id, subTab]);
 
   useEffect(() => {
     setNotesDraft(pobActiveBuild?.notes ?? '');
@@ -255,12 +261,12 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
     options = { recalculate: true },
   ) => {
     const doc = useToolkitStore.getState().pobActiveBuild;
-    if (doc) await pobSaveBuild(edit(doc), options);
+    return doc ? pobSaveBuild(edit(doc), options) : false;
   };
 
   const handleUnequipSlot = async (slot: string) => {
     if (!activeItemSet) return;
-    await saveBuildEdit((doc) => ({
+    const ok = await saveBuildEdit((doc) => ({
       ...doc,
       itemSets: doc.itemSets.map((s) => {
         if (s.id !== activeItemSet.id) return s;
@@ -269,7 +275,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
         return { ...s, slots: nextSlots };
       }),
     }));
-    showToast(`Cleared ${slot}`, 'info');
+    if (ok) showToast(`Cleared ${slot}`, 'info');
   };
 
   const handleAddSkillGroup = async () => {
@@ -336,6 +342,12 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
   const showSnapshotError = (err: unknown) =>
     showToast(err instanceof Error ? err.message : 'Snapshot action failed.', 'warn');
 
+  const addSnapshot = (snap: PobBuildSnapshotRecord) => {
+    if (snap.buildId === useToolkitStore.getState().pobActiveBuild?.id) {
+      setSnapshots((prev) => [snap, ...prev]);
+    }
+  };
+
   const handleSaveSnapshot = async () => {
     if (!pobActiveBuild) return;
     try {
@@ -344,22 +356,29 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
         snapshotLabel.trim() || undefined,
       );
       setSnapshotLabel('');
-      if (snap.buildId === useToolkitStore.getState().pobActiveBuild?.id) {
-        setSnapshots((prev) => [snap, ...prev]);
-      }
+      addSnapshot(snap);
       showToast(`Saved snapshot "${snap.label}"`, 'success');
     } catch (err) {
       showSnapshotError(err);
     }
   };
 
-  const handleRestoreSnapshot = async (snapshotId: string) => {
+  const handleRestoreSnapshot = async (target: PobBuildSnapshotRecord) => {
     if (!pobActiveBuild) return;
+    useToolkitStore.setState({ pobBusy: true });
     try {
-      await window.poetoolkit.pobRestoreSnapshot(pobActiveBuild.id, snapshotId);
-      showToast('Restored build snapshot', 'success');
+      // Restoring replaces the build, so its current version is saved first. If that fails, stop.
+      const backup = await window.poetoolkit.pobSaveSnapshot(
+        pobActiveBuild.id,
+        `Before restoring ${target.label}`,
+      );
+      addSnapshot(backup);
+      await window.poetoolkit.pobRestoreSnapshot(pobActiveBuild.id, target.id);
+      showToast(`Restored "${target.label}". The previous version is saved as "${backup.label}".`, 'success');
     } catch (err) {
       showSnapshotError(err);
+    } finally {
+      useToolkitStore.setState({ pobBusy: false });
     }
   };
 
@@ -592,8 +611,9 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
               <button
                 type="button"
                 title="Delete active build and remove its synced .build files"
-                onClick={() => void pobDeleteBuild(pobActiveBuild.id)}
-                className="rounded-lg border border-zinc-800 bg-obsidian-950 p-1 text-zinc-500 hover:border-red-500/40 hover:text-red-300"
+                disabled={pobBusy}
+                onClick={() => setConfirmDeleteId(pobActiveBuild.id)}
+                className="rounded-lg border border-zinc-800 bg-obsidian-950 p-1 text-zinc-500 hover:border-red-500/40 hover:text-red-300 disabled:opacity-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -626,6 +646,45 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
           </button>
         </div>
       </div>
+
+      {/* DELETE CONFIRMATION: closes when focus leaves it */}
+      {pobActiveBuild && confirmDeleteId === pobActiveBuild.id && (
+        <div
+          role="group"
+          aria-label="Confirm build deletion"
+          tabIndex={-1}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setConfirmDeleteId(null);
+          }}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-500/40 bg-obsidian-900/95 p-3"
+        >
+          <span className="min-w-0 text-[11px] text-zinc-200">
+            Delete &quot;{pobActiveBuild.name}&quot;? Its snapshots and synced .build files are deleted too. This
+            cannot be undone.
+          </span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setConfirmDeleteId(null)}
+              className="rounded-lg border border-zinc-700 bg-obsidian-950 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-zinc-500"
+            >
+              Keep build
+            </button>
+            <button
+              type="button"
+              disabled={pobBusy}
+              onClick={() => {
+                setConfirmDeleteId(null);
+                void pobDeleteBuild(pobActiveBuild.id);
+              }}
+              className="rounded-lg border border-red-500/50 bg-red-500/15 px-2.5 py-1 text-[11px] font-semibold text-red-200 hover:bg-red-500/25 disabled:opacity-50"
+            >
+              Delete build
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* INLINE IMPORT DRAWER */}
       {showImportBox && (
@@ -1404,7 +1463,14 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                                     return {
                                       ...doc,
                                       skillGroups: next,
-                                      mainSocketGroup: Math.max(1, Math.min(doc.mainSocketGroup, next.length || 1)),
+                                      // Removing an earlier group moves the main one up by one.
+                                      mainSocketGroup: Math.max(
+                                        1,
+                                        Math.min(
+                                          gIdx + 1 < doc.mainSocketGroup ? doc.mainSocketGroup - 1 : doc.mainSocketGroup,
+                                          next.length,
+                                        ),
+                                      ),
                                     };
                                   })
                                 }
@@ -1577,8 +1643,10 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                             </button>
                             <button
                               type="button"
-                              onClick={() => void handleRestoreSnapshot(snap.id)}
-                              className="rounded border border-emerald-500/40 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                              disabled={pobBusy}
+                              title="Save the current build as a snapshot, then restore this one"
+                              onClick={() => void handleRestoreSnapshot(snap)}
+                              className="rounded border border-emerald-500/40 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
                             >
                               Restore
                             </button>

@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { createBlankPobBuild, createDefaultPluginRegistry, type PobBuildDocument } from '@poetoolkit/core';
 import { mount, unmountAll } from '../../testing/mount.js';
 import { useToolkitStore as store } from '../../store/useToolkitStore.js';
+import { NextPassiveNodesHud } from './NextPassiveNodesHud.js';
 import { PassiveTreeOverlay } from './PassiveTreeOverlay.js';
 import { PobMigrationGuide } from './PobMigrationGuide.js';
 import { PobPanel } from './PobPanel.js';
@@ -41,6 +42,7 @@ const staged: PobBuildDocument = {
 const meta = (doc: PobBuildDocument) => ({ ...doc, isActive: true }) as never;
 
 const api = {
+  setOverlayMousePassthrough: vi.fn(),
   pobUpdatePassives: vi.fn(),
   pobCreateBuild: vi.fn(),
   pobSaveBuild: vi.fn(),
@@ -52,6 +54,7 @@ const api = {
   pobSaveSnapshot: vi.fn(),
   pobRestoreSnapshot: vi.fn(),
   pobDeleteSnapshot: vi.fn(),
+  pobDeleteBuild: vi.fn(),
   pobGetMigrationProgress: vi.fn(async () => []),
 };
 
@@ -61,7 +64,9 @@ beforeEach(() => {
   api.pobListSnapshots.mockResolvedValue([]);
   api.pobGetMigrationProgress.mockResolvedValue([]);
   api.pobGetActiveBuild.mockResolvedValue(null);
-  vi.stubGlobal('window', { poetoolkit: api });
+  const events = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  vi.stubGlobal('window', { poetoolkit: api, ...events });
+  vi.stubGlobal('document', events);
   store.setState({ plugins: createDefaultPluginRegistry().listSnapshots() });
 });
 afterEach(() => {
@@ -134,6 +139,20 @@ it('only reports a created profile when the build was created', async () => {
   view.click('Snapshot My Character Build');
   await view.settle();
   expect(toast()).toBe('disk full');
+});
+
+it('drops the chosen ascendancy when the next build has another class', () => {
+  const witch: PobBuildDocument = { ...blank, className: 'Witch', ascendancyName: 'Infernalist' };
+  show(witch);
+  api.pobCreateBuild.mockReturnValue(new Promise(() => {}));
+  const view = mount(<Guide />);
+  const ascendancy = () => view.all().filter((n) => n.type === 'select').at(-1)!;
+  (ascendancy().props.onChange as (e: unknown) => void)({ target: { value: 'Infernalist' } });
+  expect(ascendancy().props.value).toBe('Infernalist');
+  show({ ...blank, id: 'b', className: 'Ranger', ascendancyName: 'Deadeye' });
+  expect(ascendancy().props.value).toBe('None');
+  view.click('Snapshot My Character Build');
+  expect(api.pobCreateBuild.mock.calls[0][0]).toMatchObject({ className: 'Ranger', ascendancyName: 'None' });
 });
 
 it('diffs the tree against the selected To Stage, read-only while it is not the active one', () => {
@@ -247,7 +266,8 @@ it('reports failed snapshot actions', async () => {
     ['Restore', api.pobRestoreSnapshot],
     ['Delete snapshot Act 1', api.pobDeleteSnapshot],
   ] as const) {
-    call.mockRejectedValue(new Error(`${name} failed`));
+    call.mockRejectedValueOnce(new Error(`${name} failed`));
+    api.pobSaveSnapshot.mockResolvedValue({ id: 'backup', buildId: 'a', label: 'Backup', level: 5 });
     view.click(name);
     await view.settle();
     expect(toast()).toBe(`${name} failed`);
@@ -265,4 +285,107 @@ it('ignores a snapshot list that arrives after switching builds', async () => {
   finish([{ id: 's', buildId: 'a', label: 'Old build', level: 5 }]);
   await view.settle();
   expect(view.text()).not.toContain('Old build');
+});
+
+it('keeps the passive nodes HUD hidden after the overlay was open', () => {
+  show(staged);
+  const view = mount(<NextPassiveNodesHud />);
+  view.click('Hide Next Passive Nodes HUD');
+  view.unmount();
+  expect(mount(<NextPassiveNodesHud />).query('Hide Next Passive Nodes HUD')).toBeUndefined();
+});
+
+it.each([
+  ['disk full', () => Promise.reject(new Error('disk full'))],
+  ['Calculation deferred', async () => ({ doc: blank, summary: null, builds: [], warnings: ['Calculation deferred'] })],
+  ['Cleared Helmet', async () => ({ doc: blank, summary: null, builds: [] })],
+])('shows "%s" after clearing a slot', async (message, save) => {
+  const item = { id: 1, name: 'Lid', baseType: 'Iron Cap', rarity: 'RARE', rawText: 'Rarity: RARE\nLid\nIron Cap' };
+  show({ ...blank, items: [item as never], itemSets: [{ ...blank.itemSets[0], slots: { Helmet: 1 } }] });
+  api.pobSaveBuild.mockImplementation(save);
+  const view = mount(<PobPanel />);
+  view.click('Clear Helmet');
+  await view.settle();
+  expect(toast()).toBe(message);
+});
+
+it('reports a failed Mark allocated in the HUD', async () => {
+  show(staged);
+  api.pobUpdatePassives.mockRejectedValue(new Error('disk full'));
+  const view = mount(<NextPassiveNodesHud />);
+  view.click('Mark node allocated in active PoB build');
+  await view.settle();
+  expect(toast()).toBe('disk full');
+});
+
+it.each([[1, 1], [2, 2], [3, 2]])('keeps the main skill when group %i is removed', (removed, main) => {
+  const skillGroups = ['A', 'B', 'C'].map((label) => ({
+    label, slot: '', enabled: true, includeInFullDps: true, mainActiveSkill: 1, gems: [],
+  }));
+  show({ ...blank, skillGroups, mainSocketGroup: 2 });
+  api.pobSaveBuild.mockReturnValue(new Promise(() => {}));
+  const view = mount(<PobPanel />);
+  view.click('Skills & Config (3)');
+  view.click(`Remove skill group ${removed}`);
+  expect(api.pobSaveBuild.mock.calls[0][0].mainSocketGroup).toBe(main);
+});
+
+it('saves the current build before restoring a snapshot, and restores nothing if that fails', async () => {
+  show(blank);
+  api.pobListSnapshots.mockResolvedValue([{ id: 's', buildId: 'a', label: 'Act 1', level: 5 }]);
+  const view = mount(<PobPanel />);
+  view.click('Snapshots & Notes');
+  await view.settle();
+  api.pobSaveSnapshot.mockRejectedValueOnce(new Error('disk full'));
+  view.click('Restore');
+  await view.settle();
+  expect(toast()).toBe('disk full');
+  expect(api.pobRestoreSnapshot).not.toHaveBeenCalled();
+
+  api.pobSaveSnapshot.mockResolvedValueOnce({ id: 'n', buildId: 'a', label: 'Before restoring Act 1', level: 50 });
+  view.click('Restore');
+  expect(view.get('Restore').props.disabled).toBe(true);
+  await view.settle();
+  expect(api.pobSaveSnapshot).toHaveBeenLastCalledWith('a', 'Before restoring Act 1');
+  expect(api.pobRestoreSnapshot).toHaveBeenCalledExactlyOnceWith('a', 's');
+  expect(view.query('Delete snapshot Before restoring Act 1')).toBeDefined();
+  expect(view.get('Restore').props.disabled).toBe(false);
+});
+
+it('deletes a build only after a confirmation that names it', () => {
+  const trash = 'Delete active build and remove its synced .build files';
+  show(blank);
+  api.pobDeleteBuild.mockReturnValue(new Promise(() => {}));
+  const view = mount(<PobPanel />);
+  const confirm = () => view.query('Delete build');
+  const leaveTo = (inside: boolean) => {
+    const group = view.all().find((n) => n.props['aria-label'] === 'Confirm build deletion')!;
+    (group.props.onBlur as (e: unknown) => void)({ currentTarget: { contains: () => inside }, relatedTarget: null });
+  };
+  view.click(trash);
+  expect(view.text()).toContain('Delete "Target"?');
+  leaveTo(true);
+  expect(confirm()).toBeDefined();
+  leaveTo(false);
+  expect(confirm()).toBeUndefined();
+
+  view.click(trash);
+  view.click('Passives (0)');
+  expect(confirm()).toBeUndefined();
+
+  view.click(trash);
+  show({ ...blank, id: 'b', name: 'Other' });
+  expect(confirm()).toBeUndefined();
+  show(blank);
+  expect(confirm()).toBeUndefined();
+
+  view.click(trash);
+  store.setState({ pobBusy: true });
+  expect(view.get(trash).props.disabled).toBe(true);
+  expect(confirm()!.props.disabled).toBe(true);
+  store.setState({ pobBusy: false });
+  expect(api.pobDeleteBuild).not.toHaveBeenCalled();
+  view.click('Delete build');
+  expect(api.pobDeleteBuild).toHaveBeenCalledExactlyOnceWith('a');
+  expect(confirm()).toBeUndefined();
 });

@@ -6,15 +6,17 @@ import {
   type PobItemDeltaResult,
   type PobTreeGraph,
 } from '@poetoolkit/core';
-import type { IPobLuaEngine } from '../pob/pob-engine.js';
+import type { PluginMutationResult } from '../ipc-contract.js';
+import { PobEngineError, type IPobLuaEngine } from '../pob/pob-engine.js';
 import { PobRuntimeUpdater } from '../pob/pob-updater.js';
 import {
   PobService,
   type PobActiveBuildChangedPayload,
   type PobBuildMutationResult,
 } from '../services/pob.js';
-import { clipboard, invokeIpc, resetElectronMock } from '../testing/electron-mock.js';
+import { clipboard, dialog, invokeIpc, resetElectronMock } from '../testing/electron-mock.js';
 import { createTestContext, type TestContext } from '../testing/fake-context.js';
+import { registerPluginHandlers } from './plugins.js';
 import { registerPobHandlers } from './pob.js';
 
 vi.mock('electron', () => import('../testing/electron-mock.js'));
@@ -713,5 +715,61 @@ describe('pob:* IPC handlers + PobService', () => {
 
     expect(await invokeIpc<string[]>('pob:saveMigrationProgress', key, [])).toEqual([]);
     expect(await invokeIpc<string[]>('pob:getMigrationProgress', key)).toEqual([]);
+  });
+
+  it('accepts a new network BuildPlanner folder only from the native picker', async () => {
+    const share = '\\\\nas\\builds';
+    const save = (dir: string) =>
+      invokeIpc<PluginMutationResult>('plugins:updateConfig', 'pob', { buildPlannerDirOverride: dir });
+    const stored = () => t.ctx.settings.get().plugins.pob?.config;
+    registerPluginHandlers(t.ctx);
+
+    expect(await save(share)).toMatchObject({ ok: false, error: expect.stringContaining('Browse') });
+    expect((await save('//nas/builds')).ok).toBe(false);
+    expect((await save('D:\\Builds')).ok).toBe(true);
+    expect(stored()).toMatchObject({ buildPlannerDirOverride: 'D:\\Builds' });
+
+    dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [share] });
+    expect(await invokeIpc('pob:pickBuildPlannerDir')).toBe(share);
+    expect(stored()).toMatchObject({ buildPlannerDirOverride: share });
+    // The renderer saves the picked path again.
+    expect((await save(share)).ok).toBe(true);
+  });
+
+  it('retries a runtime whose boot timed out and falls back only after three timeouts in a row', async () => {
+    const fs = await import('node:fs');
+    const older = `${t.tmpDir}/pob-runtime/0.25.0`;
+    fs.mkdirSync(`${older}/src`, { recursive: true });
+    fs.writeFileSync(`${older}/src/Launch.lua`, '-- test', 'utf8');
+    const { localDb } = t.ctx;
+    localDb.upsertPobRuntimeVersion({
+      ...localDb.getActivePobRuntimeVersion()!,
+      version: '0.25.0',
+      tagName: 'v0.25.0',
+      installPath: older,
+      isActive: false,
+    });
+    const timeOut = () =>
+      vi.mocked(fakeEngine.ensureStarted).mockRejectedValueOnce(new PobEngineError('TIMEOUT', 'timed out'));
+    const start = () => t.ctx.services.pob.ensureEngineReady();
+    const active = () => localDb.getActivePobRuntimeVersion()?.version;
+
+    // A successful boot in between starts the count again.
+    timeOut();
+    await expect(start()).rejects.toThrow('timed out');
+    expect((await start()).version).toBe('0.26.0');
+    fakeEngine.dispose();
+
+    // Callers that share one boot see the same error, which counts once.
+    const shared = new PobEngineError('TIMEOUT', 'timed out');
+    vi.mocked(fakeEngine.ensureStarted).mockRejectedValueOnce(shared).mockRejectedValueOnce(shared);
+    expect((await Promise.allSettled([start(), start()])).map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    timeOut();
+    await expect(start()).rejects.toThrow('timed out');
+    expect(active()).toBe('0.26.0');
+
+    timeOut();
+    expect((await start()).version).toBe('0.25.0');
+    expect(active()).toBe('0.25.0');
   });
 });

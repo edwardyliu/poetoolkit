@@ -103,6 +103,7 @@ cd poetoolkit
 npm install
 
 # 2. Launch interactive dev mode (Vite HMR + structured dev action logging)
+#    This builds packages/* first; restart it after changing files there
 npm run dev
 ```
 

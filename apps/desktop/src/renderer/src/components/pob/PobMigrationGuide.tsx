@@ -95,7 +95,7 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
   const [progressLevel, setProgressLevel] = useState<number>(
     () => characterLevel?.level ?? Math.max(1, Math.min(targetBuild.level, targetBuild.level > 20 ? targetBuild.level - 15 : 1)),
   );
-  const [progressAscendancy, setProgressAscendancy] = useState<string>('None');
+  const [chosenAscendancy, setChosenAscendancy] = useState<string>('None');
 
   const [completedIds, setCompletedIds] = useState<Set<string>>(new Set());
   const [collapsedPhases, setCollapsedPhases] = useState<Set<string>>(new Set());
@@ -173,6 +173,8 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
     }
     return [...names];
   }, [pobTreeGraph, targetBuild.ascendancyName, targetBuild.className]);
+  // The choice may belong to the class of a build shown earlier.
+  const progressAscendancy = ascendancyOptions.includes(chosenAscendancy) ? chosenAscendancy : 'None';
 
   // Build deterministic migration plan
   const plan = useMemo(() => {
@@ -474,7 +476,7 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
                 Current Ascendancy
                 <select
                   value={progressAscendancy}
-                  onChange={(e) => setProgressAscendancy(e.target.value)}
+                  onChange={(e) => setChosenAscendancy(e.target.value)}
                   className="rounded-lg border border-zinc-800 bg-obsidian-950 px-2 py-0.5 text-xs text-zinc-100 focus:outline-none"
                 >
                   {ascendancyOptions.map((asc) => (

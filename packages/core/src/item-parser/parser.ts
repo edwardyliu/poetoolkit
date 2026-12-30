@@ -4,7 +4,13 @@
  *
  * @module
  */
-import { parseAdvancedModHeader, parseRequiresLine, splitItemLines, type AdvancedModHeader } from './lines.js';
+import {
+  parseAdvancedModHeader,
+  parseRequiresLine,
+  QUALITY_LINE_RE,
+  splitItemLines,
+  type AdvancedModHeader,
+} from './lines.js';
 import type {
   DefenceMetrics,
   ItemRarity,
@@ -81,7 +87,7 @@ function detectModOrigin(line: string, header?: AdvancedModHeader): {
     else if (header.origin) origin = header.origin;
   }
 
-  return { cleanLine, origin };
+  return { cleanLine: cleanLine.replace(/ [—–-] Unscalable Value$/, ''), origin };
 }
 
 function parseModValuesAndTemplate(rawLine: string): {
@@ -143,7 +149,7 @@ function isMetadataOnlySection(lines: string[]): boolean {
     first.startsWith('Stack Size:') ||
     first.startsWith('Gem Level:') ||
     first.startsWith('Level:') ||
-    first.startsWith('Quality:') ||
+    QUALITY_LINE_RE.test(first) ||
     first.startsWith('Armour:') ||
     first.startsWith('Evasion Rating:') ||
     first.startsWith('Energy Shield:') ||
@@ -307,6 +313,9 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
 
   const mods: ParsedMod[] = [];
   let modCounter = 0;
+  let affixGroup = 0;
+  let lastContentIndex = rawSections.length - 1;
+  while (lastContentIndex > 0 && isMetadataOnlySection(rawSections[lastContentIndex])) lastContentIndex -= 1;
 
   for (let i = 1; i < rawSections.length; i++) {
     const section = rawSections[i];
@@ -357,7 +366,7 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
           areaLevel = parseFirstNumber(line);
         } else if (line.startsWith('Gem Level:') || line.startsWith('Level:')) {
           gemLevel = parseFirstNumber(line);
-        } else if (line.startsWith('Quality:')) {
+        } else if (QUALITY_LINE_RE.test(line)) {
           quality = parseFirstNumber(line);
         } else if (line.startsWith('Stack Size:')) {
           const stackMatch = line.match(/(\d[\d,]*)\s*\/\s*(\d[\d,]*)/);
@@ -434,10 +443,10 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
       continue;
     }
 
-    // Skip flavour text sections on Unique items (typically last section without numbers/tags/headers)
+    // Skip flavour text sections on Unique items (last section before `Corrupted`, `Note:` etc., without numbers/tags/headers)
     const isLikelyFlavourText =
       rarity === 'Unique' &&
-      i === rawSections.length - 1 &&
+      i === lastContentIndex &&
       !section.some(
         (l) =>
           parseAdvancedModHeader(l) !== null ||
@@ -470,6 +479,7 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
       if (header) {
         isAdvancedCopy = true;
         pendingHeader = header;
+        affixGroup += 1;
         continue;
       }
 
@@ -491,6 +501,7 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
         affixType: pendingHeader?.affixType ?? (origin === 'implicit' ? 'implicit' : origin === 'rune' ? 'rune' : origin === 'enchant' ? 'enchant' : 'unknown'),
         affixName: pendingHeader?.affixName,
         tier: pendingHeader?.tier,
+        affixGroup: pendingHeader ? affixGroup : undefined,
         tags: pendingHeader?.tags ?? [],
         values,
       });

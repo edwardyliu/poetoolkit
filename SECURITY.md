@@ -27,7 +27,7 @@ PoEToolkit enforces the following defensive boundaries by design:
 - **Zero Telemetry & Local-First Persistence**: All settings, plugin configs, UI drafts, and API/stash caches stay strictly local in SQLite (`<userData>/poetoolkit.sqlite`), with a readable copy of the settings in `<userData>/poetoolkit-settings.json`. Nothing is uploaded to third-party analytics servers.
 - **Credential & Secret Redaction**: Structured debug logs are on in development and off in packaged/portable releases (`app.isPackaged === true`) unless you opt in with `POETOOLKIT_DEBUG=1`, `--debug` or `--debug-logs`. Whenever logging is on, `sanitizeDebugMeta()` redacts fields whose names contain cookie, authorization, token, password, secret, API key, or `POESESSID`.
 - **Electron Renderer Hardening**:
-  - `contextIsolation: true`, `nodeIntegration: false`, `webSecurity: true`
+  - `contextIsolation: true`, `nodeIntegration: false`, `webSecurity: true`, and Chromium's `sandbox: true`
   - Strict packaged Content-Security-Policy (`default-src 'self'`, no remote script execution)
   - `setWindowOpenHandler` and `will-navigate` block untrusted popups and external window navigations
   - External URL opening validates strict `https:` / `http:` protocols (`isAllowedWebUrl()`)

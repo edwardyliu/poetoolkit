@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { SlidersHorizontal, Store, X, Zap } from 'lucide-react';
 import {
   DEFAULT_STARTER_REGEX_PRESETS,
@@ -29,6 +29,7 @@ export function TownVendorPresetBar() {
     settings,
     plugins,
     currentZone,
+    presetBarHiddenZone,
     stashSnapshot,
     setActiveTab,
     setOverlayMode,
@@ -37,23 +38,15 @@ export function TownVendorPresetBar() {
     showToast,
   } = useToolkitStore();
 
-  const [dismissedZone, setDismissedZone] = useState<string | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
   const capturingMouseRef = useRef(false);
   const postClickCooldownUntilRef = useRef(0);
-
-  // Re-arm whenever the player enters a different hub zone
-  useEffect(() => {
-    if (currentZone && currentZone !== dismissedZone) {
-      setDismissedZone(null);
-    }
-  }, [currentZone, dismissedZone]);
 
   const inVendorHub = isPoE2VendorHubZone(currentZone);
   const visible =
     selectPluginConfig(plugins, REGEX_SEARCH_PLUGIN).autoShowTownPresetBar &&
     inVendorHub &&
-    dismissedZone !== currentZone;
+    presetBarHiddenZone !== currentZone;
 
   const quickPresets = useMemo(() => {
     const saved = settings.savedRegexPresets;
@@ -188,6 +181,10 @@ export function TownVendorPresetBar() {
       customExcludes: preset.customExcludes,
       includeMode: preset.includeMode,
       manualRegex: preset.regex,
+      // The draft no longer holds the preset being edited, so Update must not overwrite that one.
+      editingPresetId: null,
+      presetName: '',
+      presetTarget: preset.target,
     });
     if (stashSnapshot && stashSnapshot.items.length > 0 && preset.target !== 'vendor') {
       setActiveStashRegex(preset.regex);
@@ -243,7 +240,7 @@ export function TownVendorPresetBar() {
           postClickCooldownUntilRef.current = Date.now() + 450;
           capturingMouseRef.current = false;
           void window.poetoolkit.setOverlayMousePassthrough(true, true);
-          setDismissedZone(currentZone ?? '__dismissed__');
+          useToolkitStore.setState({ presetBarHiddenZone: currentZone });
         }}
         aria-label="Hide bar in this hub"
         className="rounded-full p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"

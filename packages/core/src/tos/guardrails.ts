@@ -37,20 +37,21 @@ export interface TosValidationResult {
 
 /**
  * Validates that a chat macro represents strictly a single in-game chat message
- * or a whitelisted single-server-action slash command (no newlines, no chained commands).
+ * or a whitelisted single-server-action slash command (no line breaks or control characters, no chained commands).
  */
 export function validateSingleActionChatCommand(rawCommand: string): TosValidationResult {
   const trimmed = rawCommand.trim();
   if (!trimmed) {
     return { allowed: false, reason: 'Command cannot be empty.' };
   }
-  if (/[\r\n]/.test(trimmed)) {
+  // Checked on the raw text, because that is what callers send.
+  if (/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(rawCommand)) {
     return {
       allowed: false,
       reason: 'Multi-line or chained commands are blocked to comply with GGG 1-action-per-input ToS.',
     };
   }
-  if (trimmed.length > 250) {
+  if (rawCommand.length > 250) {
     return {
       allowed: false,
       reason: 'Chat/search string exceeds PoE 2 250-character input limit.',

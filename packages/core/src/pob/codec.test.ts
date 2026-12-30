@@ -17,7 +17,12 @@ import {
   unescapeXml,
 } from './codec.js';
 import { POB_SMOKE_TEST_BUILD_XML, validatePobSmokeResult } from './smoke-build.js';
-import type { PobCalculationSummary, PobTreeGraph, PobZlibCodec } from './types.js';
+import {
+  PobBuildDocumentSchema,
+  type PobCalculationSummary,
+  type PobTreeGraph,
+  type PobZlibCodec,
+} from './types.js';
 
 const nodeZlib: PobZlibCodec = {
   deflate: (data) => new Uint8Array(zlib.deflateSync(Buffer.from(data))),
@@ -456,5 +461,45 @@ Crimson Jewel
     expect(xml).toContain('<Placeholder name="enemyLevel" number="84"/>');
     expect(xml).toContain(mods);
     expect(xml).toContain(mapping);
+  });
+
+  const EXTRAS = `<Build level="90" className="Witch" viewMode="CALCS" characterLevelAutoMode="true" mainSkillIndex="7">
+      <Spectre id="Metadata/Monsters/A"/><BeastCompanion id="Metadata/Monsters/B"/>
+      <PlayerStat stat="TotalDPS" value="123"/><TimelessData searchList="a &amp; b"/></Build>
+    <Items activeItemSet="1"><ItemSet id="1" title="Main" weaponSet="2"><Slot name="Belt" itemId="1"/>
+      <RuneSlot slotName="Helmet Rune 1" runeName="Iron Rune"/></ItemSet></Items>
+    <Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="false" active="true" set1="false" set2="true" groupCount="3">
+      <Gem nameSpec="Comet" level="20" skillPart="2" statSetIndex="2" skillStageCount="5" note="5 &lt; 6 &quot;hits&quot;">
+        <StatSetIndex grantedEffect="CometPlayer" index="2"/></Gem>
+      <Gem nameSpec="Spark" level="20"/></Skill></SkillSet></Skills>`;
+
+  it('keeps the gem, group, item set and Build data that has no field of its own', () => {
+    const { doc, xml } = roundTrip(EXTRAS);
+    const [group] = doc.skillGroups;
+    expect(group.extraAttrs).toEqual({ set1: 'false', set2: 'true', groupCount: '3' });
+    expect(group.gems[0].extraAttrs).toEqual({
+      skillPart: '2', statSetIndex: '2', skillStageCount: '5', note: '5 < 6 "hits"',
+    });
+    expect(group.gems[1].extraAttrs).toBeUndefined();
+    expect(xml).toContain(
+      'skillPart="2" statSetIndex="2" skillStageCount="5" note="5 &lt; 6 &quot;hits&quot;"><StatSetIndex grantedEffect="CometPlayer" index="2"/></Gem>',
+    );
+    expect(xml).toContain('<ItemSet id="1" title="Main" weaponSet="2">');
+    expect(xml).toContain('<RuneSlot slotName="Helmet Rune 1" runeName="Iron Rune"/>');
+    expect(xml).toContain('<Spectre id="Metadata/Monsters/A"/>');
+    expect(xml).toContain('<BeastCompanion id="Metadata/Monsters/B"/>');
+    expect(xml).toContain('<TimelessData searchList="a &amp; b"/>');
+    // Cached results and settings that would override the level or main skill chosen here
+    expect(xml).not.toMatch(/PlayerStat|characterLevelAutoMode|mainSkillIndex|active="true"/);
+
+    // Saving validates the document, and exporting an import again changes nothing
+    expect(PobBuildDocumentSchema.parse(JSON.parse(JSON.stringify(doc)))).toEqual(doc);
+    expect(serializePobXml(parsePobXml(xml))).toBe(xml);
+  });
+
+  it('writes no extra data for builds without any', () => {
+    const { doc, xml } = roundTrip('<Skills><Skill><Gem nameSpec="Spark"/></Skill></Skills>');
+    expect(JSON.stringify(doc)).not.toMatch(/extraAttrs|extraXml|buildXml/);
+    expect(xml).toMatch(/<Build [^>]*\/>/);
   });
 });

@@ -362,9 +362,20 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
       if (id === searchIdRef.current) showToast('Trade2 search failed. Try again.', 'warn');
       return null;
     } finally {
-      if (id === searchIdRef.current) setSearching(false);
+      if (id === searchIdRef.current) {
+        setSearching(false);
+        useToolkitStore.setState((s) => (s.autoSearchItem === request.item ? { autoSearchItem: null } : {}));
+      }
     }
   };
+
+  // Listings belong to the league they were searched in. This runs before the effect below, so
+  // that on opening it cannot cancel the search started there.
+  useEffect(() => {
+    searchIdRef.current++;
+    setSearching(false);
+    setTradeResult(null);
+  }, [settings.league]);
 
   useEffect(() => {
     setSearching(false);
@@ -394,7 +405,9 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
     setOnlineOnly(pluginCfg.defaultOnlineOnly);
     setTradeResult(null);
 
-    if (compactOverlay && pluginCfg.autoSearchOnCapture) {
+    // Only for the item the hotkey just captured, not each time the overlay opens.
+    const justCaptured = useToolkitStore.getState().autoSearchItem === item;
+    if (compactOverlay && pluginCfg.autoSearchOnCapture && justCaptured) {
       void runSearch({
         item,
         modFilters: Object.values(next),

@@ -355,4 +355,12 @@ Item Level: 80
       '+10 to Strength (enchant)\n5% increased Armour (enchant)\n--------\n+50 to maximum Life',
     );
   });
+
+  it('reads catalyst quality as quality, not as a modifier', () => {
+    const details = parsePobItemDetails(
+      'Item Class: Rings\nRarity: Rare\nDoom Loop\nGold Ring\n--------\nQuality (Life Modifiers): +20% (augmented)\n--------\n+50 to maximum Life',
+    );
+    expect(details.quality).toBe(20);
+    expect(JSON.stringify(details)).not.toContain('Life Modifiers');
+  });
 });

@@ -565,7 +565,11 @@ export function SettingsPanel() {
                     <DraftInput
                       aria-label="Client.txt path"
                       value={settings.clientLogPath}
-                      onCommit={(text) => void updateSettings({ clientLogPath: text.trim() })}
+                      onCommit={(text) =>
+                        void updateSettings({ clientLogPath: text.trim() }).catch(() =>
+                          showToast('Use Browse to choose a Client.txt on a network drive.', 'warn'),
+                        )
+                      }
                       placeholder="Auto-detected from Steam or Standalone install..."
                       className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-obsidian-950 px-2.5 py-1.5 font-mono text-[10px] text-zinc-200 focus:border-amber-500/50 focus:outline-none"
                     />

@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { splitItemLines } from '../item-parser/lines.js';
 import {
   PobBuildDocumentSchema,
+  type PobAttributeChoice,
   type PobBuildDocument,
   type PobBuildItem,
   type PobGem,
@@ -60,6 +61,13 @@ export const POB_DEFAULT_INVENTORY_SLOT_MAP: Readonly<Record<string, PobInventor
 };
 
 const utf8Encoder = new TextEncoder();
+
+/** How a `.build` file states the attribute chosen on a passive; the format has no field for it. */
+const ATTRIBUTE_CHOICE_TEXT: Readonly<Record<PobAttributeChoice, string>> = {
+  str: '+5 Strength',
+  dex: '+5 Dexterity',
+  int: '+5 Intelligence',
+};
 
 /** Schema for GGG `.build` `level_interval`: either a single level `uint` or `[minLevel, maxLevel]`. */
 export const InGameBuildLevelIntervalSchema = z.union([
@@ -368,6 +376,7 @@ const ITEM_METADATA_PREFIXES = [
   'unique id:',
   'item level:',
   'quality:',
+  'quality (',
   'sockets:',
   'levelreq:',
   'implicits:',
@@ -741,10 +750,7 @@ export function exportPobBuildToInGameJson(
         entry.level_interval = options.levelInterval;
       }
       const attrChoice = spec.attributeChoices[String(nodeId)];
-      if (attrChoice) {
-        const label = attrChoice === 'str' ? '+5 Strength' : attrChoice === 'dex' ? '+5 Dexterity' : '+5 Intelligence';
-        entry.additional_text = label;
-      }
+      if (attrChoice) entry.additional_text = ATTRIBUTE_CHOICE_TEXT[attrChoice];
       passives.push(entry);
     }
     if (unmappedPassives > 0) {
@@ -1163,6 +1169,7 @@ export function importInGameBuildJsonToPob(
     nodeId: number;
     weaponSet: number;
     interval: [number, number] | null;
+    attribute?: PobAttributeChoice;
   }
 
   const resolvedPassives: ResolvedPassiveEntry[] = [];
@@ -1181,7 +1188,13 @@ export function importInGameBuildJsonToPob(
       unmappedPassives++;
       continue;
     }
-    resolvedPassives.push({ nodeId: node.id, weaponSet, interval });
+    // Other tools put free text here, so only the exact wording on an attribute node counts.
+    const text = typeof rawPassive === 'string' ? undefined : rawPassive.additional_text;
+    const attribute =
+      node.kind === 'attribute'
+        ? (['str', 'dex', 'int'] as const).find((attr) => ATTRIBUTE_CHOICE_TEXT[attr] === text)
+        : undefined;
+    resolvedPassives.push({ nodeId: node.id, weaponSet, interval, attribute });
   }
 
   if (unmappedPassives > 0) {
@@ -1205,11 +1218,13 @@ export function importInGameBuildJsonToPob(
     const nodeSet = new Set<number>();
     const ws1: number[] = [];
     const ws2: number[] = [];
+    const attributeChoices: Record<string, PobAttributeChoice> = {};
     if (resolvedClass?.startNodeId && entries.length > 0) {
       nodeSet.add(resolvedClass.startNodeId);
     }
     for (const entry of entries) {
       nodeSet.add(entry.nodeId);
+      if (entry.attribute) attributeChoices[entry.nodeId] = entry.attribute;
       if (entry.weaponSet === 1 && !ws1.includes(entry.nodeId)) ws1.push(entry.nodeId);
       if (entry.weaponSet === 2 && !ws2.includes(entry.nodeId)) ws2.push(entry.nodeId);
     }
@@ -1223,7 +1238,7 @@ export function importInGameBuildJsonToPob(
       weaponSet1Nodes: ws1,
       weaponSet2Nodes: ws2,
       sockets: {},
-      attributeChoices: {},
+      attributeChoices,
     };
   };
 
