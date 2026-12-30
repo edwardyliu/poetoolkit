@@ -38,6 +38,18 @@ export function splitItemLines(rawText: string): string[] {
   );
 }
 
+/** Divider the game puts between the sections of an item. */
+export const SECTION_DIVIDER = '--------';
+
+/** Status line of a corrupted item. An item can be corrupted a second time. */
+export const CORRUPTED_LINE_RE = /^(?:Twice )?Corrupted$/i;
+
+/** Status line of a sanctified item, which can no longer be modified but is not corrupted. */
+export const SANCTIFIED_LINE_RE = /^Sanctified$/i;
+
+/** Elemental damage line of a weapon. */
+export const ELEMENTAL_DAMAGE_RE = /^(?:Elemental|Fire|Cold|Lightning) Damage:/;
+
 /** Quality line. A catalyst adds the modifiers it improves: `Quality (Life Modifiers): +20%`. */
 export const QUALITY_LINE_RE = /^Quality(?: \([^)]*\))?:/;
 
@@ -104,4 +116,67 @@ export function parseRequiresLine(line: string): ItemRequirements | null {
     out[attribute.toLowerCase() as 'str' | 'dex' | 'int'] = Number(value);
   }
   return out;
+}
+
+/**
+ * Tells whether a section holds properties, requirements or a status instead of modifiers or text.
+ *
+ * @param lines - Non-empty lines of one section.
+ */
+export function isMetadataOnlySection(lines: string[]): boolean {
+  if (lines.length === 0) return true;
+  const first = lines[0];
+  return (
+    first.startsWith('Item Class:') ||
+    first.startsWith('Requirements:') ||
+    parseRequiresLine(first) !== null ||
+    first.startsWith('Sockets:') ||
+    first.startsWith('Item Level:') ||
+    first.startsWith('Area Level:') ||
+    first.startsWith('Stack Size:') ||
+    first.startsWith('Gem Level:') ||
+    first.startsWith('Level:') ||
+    QUALITY_LINE_RE.test(first) ||
+    first.startsWith('Armour:') ||
+    first.startsWith('Evasion Rating:') ||
+    first.startsWith('Energy Shield:') ||
+    first.startsWith('Block chance:') ||
+    first.startsWith('Spirit:') ||
+    first.startsWith('Physical Damage:') ||
+    ELEMENTAL_DAMAGE_RE.test(first) ||
+    first.startsWith('Chaos Damage:') ||
+    first.startsWith('Critical Hit Chance:') ||
+    first.startsWith('Attacks per Second:') ||
+    first.startsWith('Waystone Tier:') ||
+    first.startsWith('Waystone Drop Chance:') ||
+    first.startsWith('Place into ') ||
+    first.startsWith('Right click ') ||
+    first.startsWith('Shift click ') ||
+    first.startsWith('Can be used ') ||
+    CORRUPTED_LINE_RE.test(first) ||
+    SANCTIFIED_LINE_RE.test(first) ||
+    first === 'Mirrored' ||
+    first === 'Unidentified' ||
+    first.startsWith('Note:')
+  );
+}
+
+/**
+ * Finds the flavour text of a Unique: its last section before `Corrupted`, `Note:` and the like,
+ * when that section has no numbers, modifier headers or modifier tags.
+ *
+ * @param sections - Non-empty lines of each section of a Unique, starting with its name.
+ * @returns Index of the section, or `-1` when the last one looks like modifiers.
+ */
+export function findFlavourTextSection(sections: string[][]): number {
+  let last = sections.length - 1;
+  while (last > 0 && isMetadataOnlySection(sections[last])) last -= 1;
+  if (last <= 0) return -1;
+  const hasModifier = sections[last].some(
+    (line) =>
+      parseAdvancedModHeader(line) !== null ||
+      /\d/.test(line) ||
+      /\((implicit|enchant|rune|fractured|desecrated|crafted)\)/i.test(line),
+  );
+  return hasModifier ? -1 : last;
 }

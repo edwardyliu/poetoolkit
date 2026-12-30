@@ -110,6 +110,16 @@ describe('Item Valuation & Sell-Price Estimator', () => {
     expect(stackEst.fairValueDivine).toBe(4);
     expect(stackEst.reasoning).toContain('stack of 4');
 
+    // The bundled reference prices must not be called live
+    for (const [price, wording] of [
+      [ninjaPrice, /^Bundled reference price for Divine Orb\..*out of date/],
+      [{ ...ninjaPrice, source: 'poe.ninja' as const }, /^Live poe\.ninja market price for Divine Orb\.$/],
+    ] as const) {
+      const single = estimateItemSellPrice({ item: { ...divine, stackSize: 1 }, instantPrice: price, economy });
+      expect(single.reasoning).toMatch(wording);
+    }
+    expect(stackEst.reasoning).toMatch(/bundled reference unit price .*out of date/);
+
     // Live listings price one unit, so a stack is labelled instead of silently losing its multiplier
     for (const count of [1, 3]) {
       const stackListings = estimateItemSellPrice({
@@ -268,7 +278,7 @@ Expert Plate
       );
     expect(summary('Jewels')).toMatchObject({ openPrefixes: 0, openSuffixes: 1 });
     expect(summary('Rings')).toMatchObject({ openPrefixes: 1, openSuffixes: 2 });
-    for (const flag of ['Corrupted', 'Mirrored']) {
+    for (const flag of ['Corrupted', 'Twice Corrupted', 'Mirrored', 'Sanctified']) {
       const locked = summary('Rings', `\n--------\n${flag}`);
       expect(locked).toMatchObject({ prefixCount: 2, suffixCount: 1, openPrefixes: 0, openSuffixes: 0, qualityGrade: 'S' });
       expect(locked.highlights.join()).not.toContain('Open');

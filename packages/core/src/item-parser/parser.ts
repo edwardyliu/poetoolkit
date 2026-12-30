@@ -5,9 +5,15 @@
  * @module
  */
 import {
+  CORRUPTED_LINE_RE,
+  ELEMENTAL_DAMAGE_RE,
+  findFlavourTextSection,
+  isMetadataOnlySection,
   parseAdvancedModHeader,
   parseRequiresLine,
   QUALITY_LINE_RE,
+  SANCTIFIED_LINE_RE,
+  SECTION_DIVIDER,
   splitItemLines,
   type AdvancedModHeader,
 } from './lines.js';
@@ -23,8 +29,6 @@ import type {
   WeaponMetrics,
 } from '../types/item.js';
 
-const SECTION_DIVIDER = '--------';
-
 const KNOWN_RARITIES = new Map<string, ItemRarity>([
   ['normal', 'Normal'],
   ['magic', 'Magic'],
@@ -38,7 +42,6 @@ const KNOWN_RARITIES = new Map<string, ItemRarity>([
 const RANGE_PAIR_RE =
   /(?<!\d)([+-]?\d+(?:\.\d+)?)\(([+-]?\d+(?:\.\d+)?)-([+-]?\d+(?:\.\d+)?)\)/g;
 const SIMPLE_NUMBER_RE = /[+-]?\d+(?:\.\d+)?/g;
-const ELEMENTAL_DAMAGE_RE = /^(?:Elemental|Fire|Cold|Lightning) Damage:/;
 
 function normalizeLineEndings(input: string): string {
   return splitItemLines(input).join('\n').trim();
@@ -134,43 +137,6 @@ function parseModValuesAndTemplate(rawLine: string): {
     template: normalizedTemplate,
     values,
   };
-}
-
-function isMetadataOnlySection(lines: string[]): boolean {
-  if (lines.length === 0) return true;
-  const first = lines[0];
-  return (
-    first.startsWith('Item Class:') ||
-    first.startsWith('Requirements:') ||
-    parseRequiresLine(first) !== null ||
-    first.startsWith('Sockets:') ||
-    first.startsWith('Item Level:') ||
-    first.startsWith('Area Level:') ||
-    first.startsWith('Stack Size:') ||
-    first.startsWith('Gem Level:') ||
-    first.startsWith('Level:') ||
-    QUALITY_LINE_RE.test(first) ||
-    first.startsWith('Armour:') ||
-    first.startsWith('Evasion Rating:') ||
-    first.startsWith('Energy Shield:') ||
-    first.startsWith('Block chance:') ||
-    first.startsWith('Spirit:') ||
-    first.startsWith('Physical Damage:') ||
-    ELEMENTAL_DAMAGE_RE.test(first) ||
-    first.startsWith('Chaos Damage:') ||
-    first.startsWith('Critical Hit Chance:') ||
-    first.startsWith('Attacks per Second:') ||
-    first.startsWith('Waystone Tier:') ||
-    first.startsWith('Waystone Drop Chance:') ||
-    first.startsWith('Place into ') ||
-    first.startsWith('Right click ') ||
-    first.startsWith('Shift click ') ||
-    first.startsWith('Can be used ') ||
-    first === 'Corrupted' ||
-    first === 'Mirrored' ||
-    first === 'Unidentified' ||
-    first.startsWith('Note:')
-  );
 }
 
 /**
@@ -308,22 +274,26 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
   let socketsCount: number | undefined;
   let corrupted = false;
   let mirrored = false;
+  let sanctified = false;
   let unidentified = false;
   let isAdvancedCopy = false;
 
   const mods: ParsedMod[] = [];
   let modCounter = 0;
   let affixGroup = 0;
-  let lastContentIndex = rawSections.length - 1;
-  while (lastContentIndex > 0 && isMetadataOnlySection(rawSections[lastContentIndex])) lastContentIndex -= 1;
+  const flavourTextIndex = rarity === 'Unique' ? findFlavourTextSection(rawSections) : -1;
 
   for (let i = 1; i < rawSections.length; i++) {
     const section = rawSections[i];
 
     // Check single-flag sections
     if (section.length === 1) {
-      if (section[0] === 'Corrupted') {
+      if (CORRUPTED_LINE_RE.test(section[0])) {
         corrupted = true;
+        continue;
+      }
+      if (SANCTIFIED_LINE_RE.test(section[0])) {
+        sanctified = true;
         continue;
       }
       if (section[0] === 'Mirrored') {
@@ -432,8 +402,10 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
           waystone.packSize = parseFirstNumber(line);
         } else if (line.startsWith('Revives Available:')) {
           waystone.revivesAvailable = parseFirstNumber(line);
-        } else if (line === 'Corrupted') {
+        } else if (CORRUPTED_LINE_RE.test(line)) {
           corrupted = true;
+        } else if (SANCTIFIED_LINE_RE.test(line)) {
+          sanctified = true;
         } else if (line === 'Mirrored') {
           mirrored = true;
         } else if (line === 'Unidentified') {
@@ -443,18 +415,7 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
       continue;
     }
 
-    // Skip flavour text sections on Unique items (last section before `Corrupted`, `Note:` etc., without numbers/tags/headers)
-    const isLikelyFlavourText =
-      rarity === 'Unique' &&
-      i === lastContentIndex &&
-      !section.some(
-        (l) =>
-          parseAdvancedModHeader(l) !== null ||
-          /\d/.test(l) ||
-          /\((implicit|enchant|rune|fractured|desecrated|crafted)\)/i.test(l),
-      );
-
-    if (isLikelyFlavourText) {
+    if (i === flavourTextIndex) {
       continue;
     }
 
@@ -551,6 +512,7 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
     socketsCount,
     corrupted,
     mirrored,
+    sanctified,
     unidentified,
     requirements,
     weapon: hasWeapon ? weapon : undefined,
