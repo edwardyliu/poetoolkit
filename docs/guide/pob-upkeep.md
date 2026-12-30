@@ -12,9 +12,11 @@ releases, one source with one version.
 
 ## The normal path (no work)
 
-1. **In the app**, the updater checks GitHub Releases, downloads the release, verifies every file
-   against upstream `manifest.xml`, runs a headless smoke calculation, and activates it. Tree data
-   and artwork update together with the math, so they can never disagree.
+1. **In the app**, the updater checks GitHub Releases. When the user asks for the update, or has
+   turned on automatic installs (off by default, and skipped while a version is pinned), it
+   downloads the release, verifies every file against upstream `manifest.xml`, runs a headless
+   smoke calculation, and activates it. Tree data and artwork update together with the math, so
+   they can never disagree.
 2. **In CI**, `.github/workflows/pob-upstream-sync.yml` runs daily. When upstream publishes a new
    release it re-pins `resources/pob-fallback.lock.json`, builds the snapshot from it, runs
    `scripts/pob-runtime-report.mjs`, and opens a pull request whose body is the report. A clean
