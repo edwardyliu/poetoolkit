@@ -30,7 +30,30 @@ export const ipcMain = {
 };
 
 /** Mock of `electron.clipboard`. */
-export const clipboard = { writeText: vi.fn(async () => {}), readText: vi.fn(async () => '') };
+export const clipboard = {
+  writeText: vi.fn(async () => {}),
+  readText: vi.fn(async () => ''),
+  read: vi.fn<() => Promise<ClipboardItem[]>>(async () => []),
+  write: vi.fn<(data: ClipboardItem[]) => Promise<void>>(async () => {}),
+};
+/** Stand-in for `electron.ClipboardItem`. */
+export class ClipboardItem {
+  /** Mocked `types`. */
+  types: string[];
+  /** @param data - Content by MIME type. */
+  constructor(readonly data: Record<string, Blob>) {
+    this.types = Object.keys(data);
+  }
+  /**
+   * Returns one entry.
+   *
+   * @param type - MIME type.
+   * @returns Its content.
+   */
+  async getType(type: string): Promise<Blob> {
+    return this.data[type];
+  }
+}
 /** Mock of `electron.dialog`. */
 export const dialog = { showOpenDialog: anyMock(), showSaveDialog: anyMock() };
 /** Mock of `electron.shell`. */

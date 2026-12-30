@@ -25,7 +25,7 @@ import type {
   PlatformId,
 } from '../interfaces.js';
 import { isAllowedWebUrl } from '../windows/browser-adapter.js';
-import { isPoEItemClipboard, validateSingleActionChatCommand } from '@poetoolkit/core';
+import { isPoEItemClipboard, POE2_REGEX_MAX_LENGTH, validateSingleActionChatCommand } from '@poetoolkit/core';
 
 /**
  * OS-independent path resolver stubs for future Linux (Steam/Proton) and macOS support.
@@ -198,8 +198,11 @@ export class BasicGlobalShortcutInputAdapter implements IInputHookAdapter {
     if (mode === 'chat-command') {
       const check = validateSingleActionChatCommand(text);
       if (!check.allowed) return { ok: false, error: check.reason };
-    } else if (/[\r\n\0]/.test(text) || text.length > 256) {
-      return { ok: false, error: 'Search paste text must be a single line of at most 256 characters.' };
+    } else if (/[\r\n\0]/.test(text) || text.length > POE2_REGEX_MAX_LENGTH) {
+      return {
+        ok: false,
+        error: `Search paste text must be a single line of at most ${POE2_REGEX_MAX_LENGTH} characters.`,
+      };
     }
     await clipboard.writeText(text);
     return { ok: true };

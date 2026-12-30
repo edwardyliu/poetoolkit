@@ -5,7 +5,7 @@
  *
  * @module
  */
-import { isPoEItemClipboard, validateSingleActionChatCommand } from '@poetoolkit/core';
+import { isPoEItemClipboard, POE2_REGEX_MAX_LENGTH, validateSingleActionChatCommand } from '@poetoolkit/core';
 import type {
   ClipboardLike,
   GlobalShortcutLike,
@@ -37,16 +37,47 @@ export interface UiohookModuleLike {
   UiohookKey: Record<string, number>;
 }
 
+/** Returns the step that puts the clipboard back, including an image or copied files where supported. */
+async function saveClipboard(
+  clipboard: ClipboardLike,
+  previousText: string,
+): Promise<() => void | Promise<void>> {
+  const restoreText = () => clipboard.writeText(previousText);
+  // Text is the common case and must stay fast; its formatting is not kept
+  if (previousText || !clipboard.saveAll) return restoreText;
+  try {
+    const restoreAll = await clipboard.saveAll();
+    return restoreAll ? () => restoreAll().catch(restoreText) : restoreText;
+  } catch {
+    return restoreText;
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+/** Punctuation as Electron accelerators spell it, and its name in the `UiohookKey` table. */
+const PUNCTUATION_KEYS: Record<string, string> = {
+  ';': 'Semicolon',
+  '=': 'Equal',
+  ',': 'Comma',
+  '-': 'Minus',
+  '.': 'Period',
+  '/': 'Slash',
+  '`': 'Backquote',
+  '[': 'BracketLeft',
+  '\\': 'Backslash',
+  ']': 'BracketRight',
+  "'": 'Quote',
+};
 
 /**
  * Parses an Electron accelerator (`Ctrl+Shift+D`) into a `uiohook` keycode and modifier flags.
  *
  * @param accelerator - Accelerator string.
  * @param keyMap - `UiohookKey` name-to-keycode table.
- * @returns The keycode and modifiers, or `null` when the key is unknown.
+ * @returns The modifiers, and the keycode or `undefined` when the key is unknown.
  */
 export function parseAccelerator(
   accelerator: string,
@@ -78,7 +109,8 @@ export function parseAccelerator(
     else keyToken = part;
   }
 
-  const normalizedKey = keyToken.length === 1 ? keyToken.toUpperCase() : keyToken;
+  const normalizedKey =
+    PUNCTUATION_KEYS[keyToken] ?? (keyToken.length === 1 ? keyToken.toUpperCase() : keyToken);
 
   return {
     ctrl,
@@ -166,7 +198,11 @@ export class WindowsInputHookAdapter implements IInputHookAdapter {
           binding: b,
           spec: parseAccelerator(b.accelerator, this.uiohook!.UiohookKey),
         }))
-        .filter((item) => item.spec.keycode !== undefined);
+        .filter((item) => {
+          if (item.spec.keycode !== undefined) return true;
+          this.onDebugEvent?.('hotkey:unresolved', { ...item.binding });
+          return false;
+        });
 
       this.keyupHandler = (ev: UiohookKeyEvent) => {
         this.pressedKeys.delete(ev.keycode);
@@ -279,6 +315,7 @@ export class WindowsInputHookAdapter implements IInputHookAdapter {
     preferAdvanced = true,
   ): Promise<string | null> {
     const previousClipboard = await clipboard.readText();
+    let restoreClipboard: () => void | Promise<void> = () => clipboard.writeText(previousClipboard);
 
     // When PoE 2 is not focused (Companion Mode), inspect the existing clipboard directly
     if (!this.isGameFocused()) {
@@ -299,6 +336,7 @@ export class WindowsInputHookAdapter implements IInputHookAdapter {
       // Wait briefly for the user's trigger key (e.g. D in Ctrl+D) to settle so PoE 2
       // does not see Ctrl+Alt+D+C simultaneously.
       await sleep(40);
+      restoreClipboard = await saveClipboard(clipboard, previousClipboard);
       await clipboard.writeText(sentinel);
 
       // 1st attempt: Ctrl+Alt+C (PoE 2 Advanced Descriptions with tiers, ranges & crafting tags)
@@ -337,7 +375,7 @@ export class WindowsInputHookAdapter implements IInputHookAdapter {
     } finally {
       await sleep(20);
       try {
-        await clipboard.writeText(previousClipboard);
+        await restoreClipboard();
       } catch {
         // Best-effort clipboard restore; always clear injection flag below
       }
@@ -356,16 +394,16 @@ export class WindowsInputHookAdapter implements IInputHookAdapter {
       if (!check.allowed) {
         return { ok: false, error: check.reason };
       }
-    } else if (/[\r\n\0]/.test(text) || text.length > 256) {
-      return { ok: false, error: 'Search paste text must be a single line of at most 256 characters.' };
+    } else if (/[\r\n\0]/.test(text) || text.length > POE2_REGEX_MAX_LENGTH) {
+      return {
+        ok: false,
+        error: `Search paste text must be a single line of at most ${POE2_REGEX_MAX_LENGTH} characters.`,
+      };
     }
 
     if (this.isInjecting) {
       return { ok: false, error: 'Another input action is already in progress.' };
     }
-
-    const previousClipboard = await clipboard.readText();
-    await clipboard.writeText(text);
 
     if ((!options?.forceDispatch && !this.isGameFocused()) || !this.uiohook) {
       this.onDebugEvent?.('sendText:skipped', {
@@ -374,13 +412,18 @@ export class WindowsInputHookAdapter implements IInputHookAdapter {
         forceDispatch: Boolean(options?.forceDispatch),
         hasUiohook: Boolean(this.uiohook),
       });
+      await clipboard.writeText(text);
       return { ok: true };
     }
 
     const startMs = Date.now();
     const { UiohookKey } = this.uiohook;
+    // Set before the first await, so a second call cannot interleave its keys or its clipboard text
     this.isInjecting = true;
+    let restoreClipboard: (() => void | Promise<void>) | undefined;
     try {
+      restoreClipboard = await saveClipboard(clipboard, await clipboard.readText());
+      await clipboard.writeText(text);
       await sleep(30);
       if (mode === 'chat-command') {
         // Strictly 1 server action: open chat -> paste single command -> submit
@@ -399,7 +442,7 @@ export class WindowsInputHookAdapter implements IInputHookAdapter {
       }
 
       await sleep(75);
-      await clipboard.writeText(previousClipboard);
+      await restoreClipboard();
       this.onDebugEvent?.('sendText:dispatched', {
         mode,
         text,
@@ -408,7 +451,7 @@ export class WindowsInputHookAdapter implements IInputHookAdapter {
       return { ok: true };
     } catch (err) {
       try {
-        await clipboard.writeText(previousClipboard);
+        await restoreClipboard?.();
       } catch {
         // Best-effort clipboard restore
       }

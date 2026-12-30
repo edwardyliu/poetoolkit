@@ -1,3 +1,4 @@
+import { keyEventToAccelerator } from '../lib/accelerator';
 import { desktopOnly } from '../desktopOnly.js';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -67,34 +68,6 @@ const PANEL_LAYOUT_ROWS: Array<{ id: OverlayPanelId; label: string; pluginId?: s
   })),
   { id: 'settings', label: 'Settings Menu' },
 ];
-
-function keyEventToAccelerator(ev: KeyboardEvent): string | null {
-  const ignoredModifiers = new Set(['Control', 'Shift', 'Alt', 'Meta']);
-  if (ignoredModifiers.has(ev.key)) return null;
-
-  const parts: string[] = [];
-  if (ev.ctrlKey) parts.push('Ctrl');
-  if (ev.altKey) parts.push('Alt');
-  if (ev.shiftKey) parts.push('Shift');
-  if (ev.metaKey) parts.push('Meta');
-
-  let keyName = ev.key;
-  if (keyName === ' ') keyName = 'Space';
-  else if (keyName.length === 1) keyName = keyName.toUpperCase();
-  else if (keyName === 'ArrowUp') keyName = 'ArrowUp';
-  else if (keyName === 'ArrowDown') keyName = 'ArrowDown';
-  else if (keyName === 'ArrowLeft') keyName = 'ArrowLeft';
-  else if (keyName === 'ArrowRight') keyName = 'ArrowRight';
-
-  // Require either a modifier or a Function key (F1..F24) to avoid breaking normal PoE 2 typing
-  const isFunctionKey = /^F([1-9]|1\d|2[0-4])$/i.test(keyName);
-  if (parts.length === 0 && !isFunctionKey) {
-    return null;
-  }
-
-  parts.push(isFunctionKey ? keyName.toUpperCase() : keyName);
-  return parts.join('+');
-}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -183,7 +156,7 @@ export function SettingsPanel() {
 
       const accel = keyEventToAccelerator(ev);
       if (!accel) {
-        showToast('Use a modifier combo (e.g. Ctrl+D, Alt+Q) or a Function key (F1–F12).', 'warn');
+        showToast('Use Ctrl or Alt with another key (e.g. Ctrl+D, Alt+Q), or a function key (F1–F12).', 'warn');
         return;
       }
 

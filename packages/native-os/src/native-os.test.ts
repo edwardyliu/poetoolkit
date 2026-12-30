@@ -325,6 +325,82 @@ describe('WindowsInputHookAdapter', () => {
     adapter.dispose();
   });
 
+  it('resolves punctuation keys and reports bindings it cannot resolve', async () => {
+    const keyMap = { Backquote: 41, Minus: 12, D: 32 };
+    expect(parseAccelerator('Ctrl+`', keyMap).keycode).toBe(41);
+    expect(parseAccelerator('Ctrl+-', keyMap).keycode).toBe(12);
+    expect(parseAccelerator('Ctrl+!', keyMap).keycode).toBeUndefined();
+
+    const unresolved: unknown[] = [];
+    const adapter = new WindowsInputHookAdapter({
+      UiohookKey: keyMap,
+      uIOhook: { start: vi.fn(), stop: vi.fn(), on: vi.fn(), off: vi.fn() },
+    });
+    await adapter.start({
+      globalShortcut: { register: vi.fn(() => true), unregisterAll: vi.fn() },
+      isGameFocused: () => true,
+      isCompanionMode: () => false,
+      onDebugEvent: (ev, meta) => ev === 'hotkey:unresolved' && unresolved.push(meta?.accelerator),
+    });
+    adapter.setBindings(
+      [
+        { action: 'priceCheck', accelerator: 'Ctrl+D', requireGameFocus: true },
+        { action: 'regexBuilder', accelerator: 'Ctrl+!', requireGameFocus: true },
+      ],
+      vi.fn(),
+    );
+    expect(unresolved).toEqual(['Ctrl+!']);
+    adapter.dispose();
+  });
+
+  it('puts a copied image back and never interleaves two dispatches', async () => {
+    const keyMap = { A: 30, C: 46, F: 33, V: 47, Enter: 28, Ctrl: 29, Alt: 56 };
+    let clip: string | { image: true } = { image: true };
+    const pasted: unknown[] = [];
+    const adapter = new WindowsInputHookAdapter({
+      UiohookKey: keyMap,
+      uIOhook: {
+        start: vi.fn(),
+        stop: vi.fn(),
+        on: vi.fn(),
+        off: vi.fn(),
+        keyToggle: (code, dir) => {
+          if (code === keyMap.V && dir === 'down') pasted.push(clip);
+        },
+      },
+    });
+    await adapter.start({
+      globalShortcut: { register: vi.fn(() => true), unregisterAll: vi.fn() },
+      isGameFocused: () => true,
+      isCompanionMode: () => false,
+    });
+    const clipboard = {
+      readText: async () => (typeof clip === 'string' ? clip : ''),
+      writeText: async (text: string) => {
+        clip = text;
+      },
+      saveAll: async () => {
+        const saved = clip;
+        return async () => {
+          clip = saved;
+        };
+      },
+    };
+
+    const [first, second] = await Promise.all([
+      adapter.sendSingleActionText(clipboard, 'first', 'search-paste'),
+      adapter.sendSingleActionText(clipboard, 'second', 'search-paste'),
+    ]);
+    expect([first.ok, second.ok]).toEqual([true, false]);
+    expect(pasted).toEqual(['first']);
+    expect(clip).toEqual({ image: true });
+
+    await adapter.captureHoveredItemText(clipboard, true);
+    expect(clip).toEqual({ image: true });
+    expect((await adapter.sendSingleActionText(clipboard, 'x'.repeat(251), 'search-paste')).ok).toBe(false);
+    adapter.dispose();
+  });
+
   it('falls back to Ctrl+C when Ctrl+Alt+C yields no clipboard change', async () => {
     const keyMap = { C: 46, Ctrl: 29, Alt: 56 };
     let clipText = 'old';
