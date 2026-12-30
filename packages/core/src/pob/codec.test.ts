@@ -511,5 +511,10 @@ Crimson Jewel
     );
     // Items from an in-game .build file have a separate base line
     expect(headerOf('Rarity: MAGIC\nIron Greaves of the Lizard\nIron Greaves\nImplicits: 0').baseType).toBe('Iron Greaves');
+    // and a name the player typed, which can have a colon
+    expect(headerOf('Rarity: RARE\nPriority: life\nAny evasion base\nArmour: 100')).toMatchObject({
+      name: 'Priority: life',
+      baseType: 'Any evasion base',
+    });
   });
 });

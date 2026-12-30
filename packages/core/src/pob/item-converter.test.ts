@@ -377,6 +377,10 @@ Item Level: 80
       expect(details.baseType).toBe('Heavy Belt of X');
       expect(details.prefixes.map((m) => m.text)).toEqual(['+50 to maximum Life']);
     }
+    expect(parsePobItemDetails('Rarity: RARE\nPriority: life\nAny evasion base\nImplicits: 0')).toMatchObject({
+      name: 'Priority: life',
+      baseType: 'Any evasion base',
+    });
   });
 
   it('uses the last variant unless another one is selected, like upstream', () => {

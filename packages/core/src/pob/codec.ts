@@ -440,6 +440,10 @@ function parseBoolAttr(raw: string | undefined, fallback: boolean): boolean {
   return fallback;
 }
 
+/** A property that can come first when an item has no name. */
+const ITEM_PROPERTY_LINE =
+  /^(?:Unique ID|Item Level|Quality|Sockets|LevelReq|Implicits|Crafted|Prefix|Suffix|Variant|Selected Variant):/;
+
 function parseItemHeaderFromRawText(rawText: string): {
   name: string;
   baseType: string;
@@ -462,8 +466,8 @@ function parseItemHeaderFromRawText(rawText: string): {
       rarity = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
     } else if (line.startsWith('Item Class:')) {
       itemClass = line.slice('Item Class:'.length).trim();
-    } else if (line === '--------' || line.includes(':')) {
-      // Properties such as `Armour: 100` follow the names, which never contain a colon.
+    } else if (line === '--------' || (titles.length > 0 && line.includes(':')) || ITEM_PROPERTY_LINE.test(line)) {
+      // Properties such as `Armour: 100` follow the names. Only a name typed in the game can have a colon.
       break;
     } else if (titles.length < 2) {
       titles.push(line);

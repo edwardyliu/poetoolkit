@@ -475,7 +475,7 @@ export function parsePobItemDetails(
       }
       if (matchedProp) continue;
 
-      if (!headerEnded && titles.length < 2 && !rawLine.includes(':')) {
+      if (!headerEnded && titles.length < 2 && (titles.length === 0 || !rawLine.includes(':'))) {
         titles.push(rawLine);
         continue;
       }
