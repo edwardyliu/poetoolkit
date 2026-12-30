@@ -324,6 +324,20 @@ it.each([
   expect(view.get('Stash search expression').props.value).toBe(regex);
 });
 
+it('keeps a typed stash tab order when an unrelated settings reply arrives', () => {
+  store.getState().updateRegexDraft({ target: 'stash' });
+  const view = mount(<RegexBuilderPanel />);
+  view.click('Setup');
+  const reply = (tabOrder: string[]) => store.setState({
+    settings: structuredClone({ ...settings(), stashSearch: { ...settings().stashSearch, tabOrder } }),
+  });
+  view.change('Stash tab order', { value: 'Cur, Gem' });
+  reply(settings().stashSearch.tabOrder);
+  expect(view.get('Stash tab order').props.value).toBe('Cur, Gem');
+  reply(['Maps', 'Gear']);
+  expect(view.get('Stash tab order').props.value).toBe('Maps, Gear');
+});
+
 it('limits preset names and reports a rejected save', async () => {
   store.setState((s) => ({
     regexDraft: { ...s.regexDraft, customIncludes: ['x'.repeat(80)], presetName: '' },
