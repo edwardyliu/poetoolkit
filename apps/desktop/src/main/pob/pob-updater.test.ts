@@ -400,6 +400,47 @@ describe('PobRuntimeUpdater', () => {
     expect(fetcher.mock.calls.filter(([u]) => u.includes('zipball')).length).toBe(downloadsBefore);
   });
 
+  it('installs only from the repository that is configured now', async () => {
+    const tmp = makeTempDir('pob-repo-change-');
+    const db = makeDb();
+    const zip = makeMinimalPobArchive('repo-root/', '1_0', { manifestVersion: '0.26.0' });
+    const official = 'PathOfBuildingCommunity/PathOfBuilding-PoE2';
+    const versions: Record<string, string> = { 'some/fork': '0.26.0', [official]: '0.24.0' };
+    const fetcher = vi.fn<FetchLike>(async (url) => {
+      const slug = /repos\/([^/]+\/[^/]+)\//.exec(url)![1];
+      return url.includes('/releases/latest')
+        ? jsonResponse({
+            tag_name: `v${versions[slug]}`,
+            zipball_url: `https://api.github.com/repos/${slug}/zipball/v${versions[slug]}`,
+          })
+        : binaryResponse(zip);
+    });
+    const downloads = () => fetcher.mock.calls.map(([url]) => url).filter((url) => url.includes('/zipball/'));
+    let repo = 'some/fork';
+    const updater = new PobRuntimeUpdater(tmp, db, fetcher, createFakeEngine(), () => repo, vi.fn(), writeBundle(tmp));
+    await updater.ensureActiveRuntimeInstalled();
+    expect((await updater.checkForUpdates()).updateStatus).toBe('update-available');
+
+    // The new repository only has an older release: nothing is installed from either one.
+    repo = official;
+    expect(await updater.installLatestUpdate()).toMatchObject({ updateStatus: 'up-to-date', activeVersion: '0.25.0' });
+    expect(downloads()).toEqual([]);
+
+    // The fork's build is installed, then set aside.
+    repo = 'some/fork';
+    expect((await updater.installLatestUpdate()).activeVersion).toBe('0.26.0');
+    await updater.rollbackToVersion('0.25.0');
+
+    // The same version from the official repository is downloaded instead of re-activating the fork's.
+    versions[official] = '0.26.0';
+    repo = official;
+    expect(await updater.installLatestUpdate()).toMatchObject({ updateStatus: 'ready', activeVersion: '0.26.0' });
+    expect(downloads()).toEqual([
+      'https://api.github.com/repos/some/fork/zipball/v0.26.0',
+      `https://api.github.com/repos/${official}/zipball/v0.26.0`,
+    ]);
+  });
+
   it('refuses activation and preserves previous runtime when smoke verification fails', async () => {
     const tmp = makeTempDir('pob-smoke-fail-');
     const db = makeDb();

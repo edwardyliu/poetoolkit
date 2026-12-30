@@ -79,6 +79,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A chosen browser that fails to start is reported instead of causing an unexpected error.
 - The app window now runs inside Chromium's sandbox, which limits the damage a flaw in the browser engine could do.
 - One slow start of the Path of Building engine no longer switches you to an older version. It is tried again, and the app falls back only after three slow starts in a row.
+- Changing the Path of Building repository after an update check no longer installs the update from the old repository.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
