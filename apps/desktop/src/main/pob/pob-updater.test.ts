@@ -473,6 +473,9 @@ describe('PobRuntimeUpdater', () => {
     expect(await updater.installLatestUpdate()).toMatchObject({ updateStatus: 'error', activeVersion: '0.26.0' });
     expect(source()).toBe('-- some/fork');
     expect(db.getActivePobRuntimeVersion()).toEqual(forkRecord);
+    // Only the official build was rejected, so the fork's build can still be used for recovery.
+    db.setActivePobRuntimeVersion('0.25.0');
+    expect((await updater.fallbackAfterBootFailure('0.25.0', 'boot error'))?.version).toBe('0.26.0');
 
     // The old worker is stopped while the old files are still in place; the new one gets the new files.
     vi.mocked(engine.dispose).mockClear();

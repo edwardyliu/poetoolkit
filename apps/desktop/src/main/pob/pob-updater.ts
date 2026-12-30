@@ -161,6 +161,8 @@ export interface PobRejectedRelease {
   version: string;
   /** Why it was rejected. */
   reason: string;
+  /** Repository it came from; missing when unknown, and then it applies to every repository. */
+  repo?: string;
   /** When it was rejected (epoch ms). */
   atMs: number;
 }
@@ -267,7 +269,7 @@ export class PobRuntimeUpdater {
 
     const installed = this.localDb.listPobRuntimeVersions();
     const surviving = installed.find(
-      (v) => v.smokePassed && this.hasLaunchScript(v) && !this.getRejectedRelease(v.version),
+      (v) => v.smokePassed && this.hasLaunchScript(v) && !this.getRejectedRelease(v.version, this.sourceRepo(v)),
     );
     if (surviving) {
       this.localDb.setActivePobRuntimeVersion(surviving.version);
@@ -517,11 +519,15 @@ export class PobRuntimeUpdater {
     return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) ? repo : null;
   }
 
+  /** Repository an installed runtime came from, or `undefined` for one installed before this was recorded. */
+  private sourceRepo(runtime: PobRuntimeVersionRecord): string | undefined {
+    if (runtime.isBundled) return POB_UPSTREAM_GITHUB_REPO;
+    return this.localDb.getJson<string>(sourceRepoKey(runtime.version)) ?? undefined;
+  }
+
   /** Whether an installed runtime came from `repo`; one with no recorded source is taken as matching. */
   private isFromRepo(runtime: PobRuntimeVersionRecord, repo: string): boolean {
-    const source = runtime.isBundled
-      ? POB_UPSTREAM_GITHUB_REPO
-      : this.localDb.getJson<string>(sourceRepoKey(runtime.version));
+    const source = this.sourceRepo(runtime);
     return !source || source.toLowerCase() === repo.toLowerCase();
   }
 
@@ -659,7 +665,7 @@ export class PobRuntimeUpdater {
         latestReleaseUrl: release.releaseUrl,
         checkedAtMs: Date.now(),
         nextCheckAfterMs: undefined,
-        rejectedRelease: isAvailable ? (this.getRejectedRelease(release.version) ?? undefined) : undefined,
+        rejectedRelease: isAvailable ? (this.getRejectedRelease(release.version, repo) ?? undefined) : undefined,
         detail: isNewer
           ? `New upstream PathOfBuilding-PoE2 v${release.version} is available.`
           : isReplacement
@@ -694,7 +700,7 @@ export class PobRuntimeUpdater {
       });
     }
 
-    const rejected = this.getRejectedRelease(release.version);
+    const rejected = this.getRejectedRelease(release.version, repo);
     if (rejected && options.automatic) {
       return this.emitStatus({
         updateStatus: 'error',
@@ -829,7 +835,7 @@ export class PobRuntimeUpdater {
       await removeDirWithRetry(stagingDir);
       const message = err instanceof Error ? err.message : 'PoB runtime update failed.';
       const rejectedRelease =
-        err instanceof ReleaseRejectedError ? this.markRejected(release.version, message) : undefined;
+        err instanceof ReleaseRejectedError ? this.markRejected(release.version, message, repo) : undefined;
       return this.emitStatus({ updateStatus: 'error', error: message, rejectedRelease });
     } finally {
       await fs.promises.rm(zipPath, { force: true }).catch(() => undefined);
@@ -840,14 +846,17 @@ export class PobRuntimeUpdater {
    * Returns the rejection recorded for a version, if any.
    *
    * @param version - Runtime version.
+   * @param repo - Only return a rejection that applies to this repository's build.
    * @returns The rejection, or `null`.
    */
-  getRejectedRelease(version: string): PobRejectedRelease | null {
-    return this.localDb.getJson<PobRejectedRelease>(rejectedKey(version));
+  getRejectedRelease(version: string, repo?: string): PobRejectedRelease | null {
+    const rejected = this.localDb.getJson<PobRejectedRelease>(rejectedKey(version));
+    const isOtherBuild = repo && rejected?.repo && rejected.repo.toLowerCase() !== repo.toLowerCase();
+    return isOtherBuild ? null : rejected;
   }
 
-  private markRejected(version: string, reason: string): PobRejectedRelease {
-    const rejected: PobRejectedRelease = { version, reason: reason.slice(0, 500), atMs: Date.now() };
+  private markRejected(version: string, reason: string, repo?: string): PobRejectedRelease {
+    const rejected: PobRejectedRelease = { version, reason: reason.slice(0, 500), repo, atMs: Date.now() };
     this.localDb.setJson(rejectedKey(version), rejected);
     return rejected;
   }
@@ -866,16 +875,16 @@ export class PobRuntimeUpdater {
    */
   async fallbackAfterBootFailure(failedVersion: string, reason: string): Promise<PobRuntimeVersionRecord | null> {
     return this.runExclusive(`boot-fallback:${failedVersion}`, async () => {
-      const rejected = this.markRejected(failedVersion, `Failed to start: ${reason}`);
-      const candidate = this.localDb
-        .listPobRuntimeVersions()
-        .find(
-          (v) =>
-            v.version !== failedVersion &&
-            v.smokePassed &&
-            this.hasLaunchScript(v) &&
-            !this.getRejectedRelease(v.version),
-        );
+      const installed = this.localDb.listPobRuntimeVersions();
+      const failed = installed.find((v) => v.version === failedVersion);
+      const rejected = this.markRejected(failedVersion, `Failed to start: ${reason}`, failed && this.sourceRepo(failed));
+      const candidate = installed.find(
+        (v) =>
+          v.version !== failedVersion &&
+          v.smokePassed &&
+          this.hasLaunchScript(v) &&
+          !this.getRejectedRelease(v.version, this.sourceRepo(v)),
+      );
       if (!candidate) {
         this.emitStatus({
           updateStatus: 'error',
