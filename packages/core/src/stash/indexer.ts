@@ -681,7 +681,8 @@ export class Trade2PublicStashProvider implements IStashIndexProvider {
    * `maxItems` (10-250, default 180) to stay gentle on rate limits.
    *
    * @param req - Account (`Name#1234`), league, and item cap.
-   * @returns The snapshot; a missing account or required login is reported in the result.
+   * @returns The snapshot; a missing account or required login is reported in the result. A sync
+   *   that stops part-way returns the items it has, with `truncated` and `error` set.
    */
   async syncStash(req: StashSyncRequest): Promise<StashSyncSnapshot> {
     const accountName = req.accountName.trim();
@@ -737,6 +738,24 @@ export class Trade2PublicStashProvider implements IStashIndexProvider {
       });
     };
 
+    // Declared outside the `try` so an error part-way keeps what was already downloaded
+    const items: IndexedStashItem[] = [];
+    const tabSet = new Set<string>();
+    let totalReportedByApi = 0;
+
+    const stoppedSync = (reason: string): StashSyncSnapshot => ({
+      source: 'trade2-public',
+      accountName,
+      league,
+      syncedAtMs: Date.now(),
+      tabs: Array.from(tabSet),
+      items,
+      totalReportedByApi,
+      ...(items.length > 0
+        ? { truncated: true, error: `Partial sync (${items.length} items) — ${reason}` }
+        : { error: reason }),
+    });
+
     try {
       const searchRes = await runSearchPass({ sortDir: 'desc' });
 
@@ -789,7 +808,7 @@ export class Trade2PublicStashProvider implements IStashIndexProvider {
 
       const primaryQueryId = searchJson.id ?? '';
       const primaryIds = Array.isArray(searchJson.result) ? searchJson.result : [];
-      const totalReportedByApi =
+      totalReportedByApi =
         typeof searchJson.total === 'number' ? searchJson.total : primaryIds.length;
 
       if (primaryIds.length === 0) {
@@ -854,9 +873,6 @@ export class Trade2PublicStashProvider implements IStashIndexProvider {
         }
       }
 
-      const items: IndexedStashItem[] = [];
-      const tabSet = new Set<string>();
-
       for (const batch of batches) {
         for (let offset = 0; offset < batch.ids.length; offset += 10) {
           const chunk = batch.ids.slice(offset, offset + 10);
@@ -868,29 +884,7 @@ export class Trade2PublicStashProvider implements IStashIndexProvider {
               fetchRes.status === 429
                 ? `Trade2 rate limit reached, try again in ${this.rateLimiter.describeWait('fetch')}.`
                 : `Trade2 fetch returned HTTP ${fetchRes.status}.`;
-            if (items.length > 0) {
-              return {
-                source: 'trade2-public',
-                accountName,
-                league,
-                syncedAtMs: Date.now(),
-                tabs: Array.from(tabSet),
-                items,
-                totalReportedByApi,
-                truncated: true,
-                error: `Partial sync (${items.length} items) — ${reason}`,
-              };
-            }
-            return {
-              source: 'trade2-public',
-              accountName,
-              league,
-              syncedAtMs: Date.now(),
-              tabs: [],
-              items: [],
-              totalReportedByApi,
-              error: reason,
-            };
+            return stoppedSync(reason);
           }
 
           const fetchJson = (await fetchRes.json()) as { result?: RawTrade2StashEntry[] };
@@ -933,16 +927,7 @@ export class Trade2PublicStashProvider implements IStashIndexProvider {
         truncated: totalReportedByApi > items.length,
       };
     } catch (err) {
-      return {
-        source: 'trade2-public',
-        accountName,
-        league,
-        syncedAtMs: Date.now(),
-        tabs: [],
-        items: [],
-        totalReportedByApi: 0,
-        error: err instanceof Error ? err.message : 'Unable to sync public stash tabs.',
-      };
+      return stoppedSync(err instanceof Error ? err.message : 'Unable to sync public stash tabs.');
     }
   }
 }

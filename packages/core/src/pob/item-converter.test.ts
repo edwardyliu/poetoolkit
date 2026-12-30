@@ -50,6 +50,10 @@ Note: ~price 2 divine`;
       'Weapon 1',
       'Weapon 1 Swap',
     ]);
+    expect(inferCandidatePobSlots({ itemClass: 'Talismans', rarity: 'Rare' })).toEqual([
+      'Weapon 1',
+      'Weapon 1 Swap',
+    ]);
     expect(inferCandidatePobSlots({ itemClass: 'Rings', rarity: 'Rare' })).toEqual([
       'Ring 1',
       'Ring 2',

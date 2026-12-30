@@ -66,6 +66,31 @@ describe('syncStashWithSqliteCache', () => {
     expect(t.services.stash.syncStash).toHaveBeenCalledTimes(1);
   });
 
+  it('never lets a partial sync replace a fuller snapshot or count as fresh', async () => {
+    const [item] = snapshot().items;
+    const items = (count: number) => Array.from({ length: count }, (_, i) => ({ ...item, id: `i${i}` }));
+    const error = 'Partial sync (1 items) — network down';
+    const partial = (count: number) => snapshot({ items: items(count), truncated: true, error });
+    const stored = () => t.ctx.localDb.getStashSnapshot('Exile#1234', 'Conquerors of Wraeclast');
+
+    // Nothing stored yet: the partial result is kept, but the next unforced sync asks again
+    t.services.stash.syncStash.mockResolvedValueOnce(partial(1));
+    expect(await syncStashWithSqliteCache(t.ctx, 'Exile#1234', false)).toMatchObject({ truncated: true, error });
+    expect(stored()?.items).toHaveLength(1);
+    const full = snapshot({ items: items(3), syncedAtMs: Date.now() - 60 * 60_000 });
+    t.services.stash.syncStash.mockResolvedValueOnce(full);
+    expect(await syncStashWithSqliteCache(t.ctx, 'Exile#1234', false)).toBe(full);
+
+    // A fuller snapshot stays, keeps its own age, and the result says the sync was partial
+    t.services.stash.syncStash.mockResolvedValueOnce(partial(2));
+    const kept = await syncStashWithSqliteCache(t.ctx, 'Exile#1234');
+    expect(kept).toMatchObject({ syncedAtMs: full.syncedAtMs, truncated: true, error });
+    expect(kept.items).toHaveLength(3);
+    expect(t.ctx.state.stashSnapshot).toBe(kept);
+    expect(stored()).toMatchObject({ syncedAtMs: full.syncedAtMs, truncated: false });
+    expect(stored()?.items).toHaveLength(3);
+  });
+
   it('keeps the previous snapshot when a sync fails with no items', async () => {
     const failed = snapshot({ items: [], error: 'HTTP 429' });
     t.services.stash.syncStash.mockResolvedValueOnce(failed);

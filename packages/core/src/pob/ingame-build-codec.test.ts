@@ -649,6 +649,27 @@ describe('PoE 2 native in-game Build Planner (.build) codec', () => {
     expect(unknownAsc.warnings.some((w) => w.includes('Unknown ascendancy ID'))).toBe(true);
   });
 
+  it('imports unknown uniques with a long note and unknown gems with a long ID', () => {
+    const importWith = (note: string) =>
+      importInGameBuildJsonToPob(
+        JSON.stringify({
+          name: 'Long Text',
+          skills: [{ id: 'g'.repeat(260), support_skills: ['s'.repeat(260)] }],
+          inventory_slots: [{ inventory_id: 'Helm1', unique_name: 'New Unique', additional_text: note }],
+        }),
+        ctx,
+      );
+    const prose = 'keep this until the endgame and then swap it '.repeat(8).trim();
+
+    const res = importWith(prose);
+    expect(res.doc.items[0]).toMatchObject({ name: 'New Unique', baseType: prose.slice(0, 120) });
+    expect(res.doc.items[0].rawText).toContain(prose);
+    expect(res.doc.skillGroups[0].gems.map((g) => g.nameSpec.length)).toEqual([120, 120]);
+    // A modifier or a sentence is not a base type
+    expect(importWith('+30 to maximum Life').doc.items[0].baseType).toBe('');
+    expect(importWith('Best in slot. Buy it early').doc.items[0].baseType).toBe('');
+  });
+
   it('equips the highest-level item when a .build file lists several for one slot', () => {
     const importHelmets = (...levels: Array<number | number[] | undefined>) => {
       const { doc, warnings } = importInGameBuildJsonToPob(

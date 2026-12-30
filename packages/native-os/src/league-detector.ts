@@ -39,9 +39,28 @@ export function parseLeagueFromConfigIni(iniContent: string, knownLeagues: strin
   return raw;
 }
 
+/** Date and `[INFO Client 123]` tag the game writes before every message. */
+const LOG_PREFIX_RE = /^(?:\d{4}\/\d{2}\/\d{2} [^[]*)?\[\w+ Client \d+\]\s*/;
+
+/** Text from players and NPCs: a channel sign, a system message (`:`), a guild tag or `Name: ...`. */
+const CHAT_MESSAGE_RE = /^(?:[#$%&@:<]|[^[:]+:(?:\s|$))/;
+
+/** Matches the trade site's whisper up to the league: priced, unpriced or bulk. */
+function buildTradeWhisperRe(knownLeagues: string[]): RegExp {
+  const names = knownLeagues
+    .filter((l) => l.trim())
+    .map((l) => l.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|');
+  return new RegExp(
+    `^@(?:From|To)\\s+(?:<[^>]+>\\s+)?[^:]+:\\s*(?:\\w+[,!.]?\\s+)?I(?:['’]d| would)? (?:like|want) to buy your\\s.*?\\sin (${names})(?=\\s*$|\\.(?:\\s|$))`,
+    'i',
+  );
+}
+
 /**
- * Pure parser scanning recent `Client.txt` lines for explicit league mentions (e.g. trade whispers
- * "... in Conquerors of Wraeclast" or active challenge league engine tags like `ConquerorsBattleWindow`).
+ * Pure parser scanning recent `Client.txt` lines for the player's league: first the newest trade
+ * whisper sent or received ("... in Conquerors of Wraeclast"), then active challenge league engine
+ * tags like `ConquerorsBattleWindow`. Other chat is ignored, since anyone can name a league there.
  */
 export function parseLeagueFromClientLogChunk(
   logChunk: string,
@@ -51,25 +70,28 @@ export function parseLeagueFromClientLogChunk(
 
   const lines = logChunk.split(/\r?\n/).reverse();
 
-  // 1. Exact league match in recent whispers / messages (highest precision)
+  // 1. Exact league match in recent trade whispers (highest precision)
+  const whisperRe = buildTradeWhisperRe(knownLeagues);
   for (const line of lines) {
-    const lower = line.toLowerCase();
-    for (const league of knownLeagues) {
-      if (lower.includes(`in ${league.toLowerCase()}`)) {
-        return league;
-      }
-    }
+    // The league comes before the stash tab, whose name can be any text
+    const whisper = line.replace(LOG_PREFIX_RE, '').split(' (stash tab ', 1)[0].match(whisperRe);
+    if (whisper) return matchKnownLeague(whisper[1], knownLeagues);
   }
 
   // 2. Match distinctive challenge-league first keyword (e.g., "Conquerors" -> "Conquerors of Wraeclast")
+  const engineMessages = lines
+    .filter((line) => LOG_PREFIX_RE.test(line))
+    .map((line) => line.replace(LOG_PREFIX_RE, ''))
+    .filter((message) => !CHAT_MESSAGE_RE.test(message))
+    .map((message) => message.toLowerCase());
   const challengeLeagues = knownLeagues.filter(
     (l) => !PERMANENT_LEAGUE_NAMES.has(l.toLowerCase()) && !l.toLowerCase().startsWith('hc '),
   );
   for (const league of challengeLeagues) {
     const primaryWord = league.split(/\s+/)[0];
     if (primaryWord && primaryWord.length >= 5) {
-      const tokenRe = new RegExp(primaryWord, 'i');
-      if (lines.some((line) => tokenRe.test(line))) {
+      const token = primaryWord.toLowerCase();
+      if (engineMessages.some((message) => message.includes(token))) {
         return league;
       }
     }
@@ -119,7 +141,10 @@ export function detectActivePoE2League(options: {
         try {
           const buf = Buffer.alloc(readBytes);
           fs.readSync(fd, buf, 0, readBytes, stat.size - readBytes);
-          const fromLog = parseLeagueFromClientLogChunk(buf.toString('utf8'), knownLeagues);
+          const tail = buf.toString('utf8');
+          // The read usually starts inside a line; without its beginning, chat looks like anything
+          const wholeLines = readBytes < stat.size ? tail.slice(tail.indexOf('\n') + 1) : tail;
+          const fromLog = parseLeagueFromClientLogChunk(wholeLines, knownLeagues);
           if (fromLog) {
             return {
               league: fromLog,
