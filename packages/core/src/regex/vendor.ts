@@ -5,20 +5,25 @@
  */
 import type { SavedRegexPreset } from './compiler.js';
 
-/**
- * Known Path of Exile 2 towns, hubs, and hideout zone substrings where NPC vendors
- * and the player Stash are accessible. Used to auto-display the non-intrusive
- * Quick Vendor Preset Bar strictly inside safe hubs (auto-hides in combat/maps).
- */
-export const POE2_VENDOR_HUB_KEYWORDS = [
+/** Zone-name substrings of Path of Exile 2 towns and hideouts, where nothing attacks the player. */
+export const POE2_TOWN_KEYWORDS = [
   'hideout',
   'encampment',
   'ardura caravan',
   'ziggurat refuge',
   'ziggurat encampment',
   'kingsmarch',
-  'vastiri outskirts',
-  'clearfell encampment',
+  'the refuge',
+  'the khari bazaar',
+  'the glade',
+];
+
+/**
+ * Towns, hideouts, and trial entrances where NPC vendors are accessible. Used to auto-display the
+ * non-intrusive Quick Vendor Preset Bar (auto-hides in combat/maps).
+ */
+export const POE2_VENDOR_HUB_KEYWORDS = [
+  ...POE2_TOWN_KEYWORDS,
   'trial of the sekhemas',
   'temple of chaos',
 ];
@@ -45,6 +50,21 @@ export const POE2_VENDOR_NPCS = [
   'Dannig',
 ];
 
+function zoneMatches(zoneName: string | null | undefined, keywords: string[]): boolean {
+  const lower = zoneName?.toLowerCase() ?? '';
+  return keywords.some((kw) => lower.includes(kw));
+}
+
+/**
+ * Whether a zone is a town or hideout. Panels that take keyboard focus from the game open by
+ * themselves only in these zones.
+ *
+ * @param zoneName - Zone name from `Client.txt` (case-insensitive substring match).
+ */
+export function isPoE2TownZone(zoneName: string | null | undefined): boolean {
+  return zoneMatches(zoneName, POE2_TOWN_KEYWORDS);
+}
+
 /**
  * Whether a zone is a town, hub, or hideout where vendors and the stash are reachable. The
  * regex plugin shows its Town Quick Bar only in these zones.
@@ -52,10 +72,7 @@ export const POE2_VENDOR_NPCS = [
  * @param zoneName - Zone name from `Client.txt` (case-insensitive substring match).
  */
 export function isPoE2VendorHubZone(zoneName: string | null | undefined): boolean {
-  if (!zoneName) return false;
-  const lower = zoneName.trim().toLowerCase();
-  if (!lower) return false;
-  return POE2_VENDOR_HUB_KEYWORDS.some((kw) => lower.includes(kw));
+  return zoneMatches(zoneName, POE2_VENDOR_HUB_KEYWORDS);
 }
 
 /**

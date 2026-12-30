@@ -8,6 +8,7 @@ import {
   type SavedRegexPreset,
 } from '@poetoolkit/core';
 import { useToolkitStore } from '../store/useToolkitStore.js';
+import { setHudMouseCapture } from '../lib/hud-mouse-capture.js';
 import { logUiAction } from '../lib/debug-log.js';
 
 /**
@@ -76,7 +77,7 @@ export function TownVendorPresetBar() {
         useToolkitStore.getState().overlayStatus.mode === 'hud-passthrough'
       ) {
         capturingMouseRef.current = false;
-        void window.poetoolkit.setOverlayMousePassthrough(true, true);
+        setHudMouseCapture(capturingMouseRef, null);
       }
       return;
     }
@@ -100,20 +101,8 @@ export function TownVendorPresetBar() {
       }
       if (capturingMouseRef.current === capture) return;
       capturingMouseRef.current = capture;
-      if (capture && barRef.current) {
-        const r = barRef.current.getBoundingClientRect();
-        const rect = {
-          x: Math.round(r.left),
-          y: Math.round(r.top),
-          width: Math.round(r.width),
-          height: Math.round(r.height),
-        };
-        logUiAction('vendorBar:hoverCapture', { capture: true, rect }, 'debug');
-        void window.poetoolkit.setOverlayMousePassthrough(false, true, rect);
-      } else {
-        logUiAction('vendorBar:hoverCapture', { capture: false }, 'debug');
-        void window.poetoolkit.setOverlayMousePassthrough(true, true);
-      }
+      logUiAction('vendorBar:hoverCapture', { capture }, 'debug');
+      setHudMouseCapture(capturingMouseRef, capture ? barRef.current : null);
     };
 
     const onMouseMove = (ev: MouseEvent) => {
@@ -152,7 +141,7 @@ export function TownVendorPresetBar() {
         useToolkitStore.getState().overlayStatus.mode === 'hud-passthrough'
       ) {
         capturingMouseRef.current = false;
-        void window.poetoolkit.setOverlayMousePassthrough(true, true);
+        setHudMouseCapture(capturingMouseRef, null);
       }
     };
   }, [visible]);

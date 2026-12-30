@@ -40,6 +40,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `ARCHITECTURE.md` and `docs/PLUGIN_API.md` moved into the docs site (`docs/guide/`); `AGENTS.md` rewritten as the agent map. The GitHub wiki is disabled in favor of the site.
 
 ### Fixed
+- Hotkeys that open the overlay give it keyboard focus, so you can type right away.
+- Moving the cursor quickly from one HUD widget to another no longer makes the second one ignore clicks.
+- Hotkeys can use punctuation and Shift+number keys, and the recorder refuses keys that would never fire or would fire while you type. Holding Ctrl, Alt or Shift no longer shows a warning.
+- Price checks and search pastes put a copied image or file back on the clipboard.
+- Search text sent to the game is limited to the 250 characters its search box accepts, and two quick sends can no longer mix.
 - macOS downloads have a valid local signature, so macOS no longer reports the app as damaged. They are not notarized: the first time, allow the app under System Settings, Privacy & Security.
 - Release builds stop when the bundled Path of Building runtime cannot start or calculate.
 - Checking for updates again keeps an installer that is already downloaded and verified, and a check that gets no answer stops after 20 seconds.
@@ -89,6 +94,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Importing an in-game `.build` file that lists several items for one slot equips the highest-level one.
 - Build sync and league detection find the game's folder when Windows Documents was moved, for example by OneDrive.
 - A chosen browser that fails to start is reported instead of causing an unexpected error.
+- Vendor dialogue opens the vendor search panel only in towns and hideouts, so an NPC or player speaking during a fight no longer takes focus from the game.
+- Dragging or resizing from inside a panel and releasing outside it no longer closes the overlay.
+- The Town Quick Bar shows in The Refuge, The Khari Bazaar and The Glade, and no longer in the Vastiri Outskirts.
 - The Windows portable exe and the Linux tar.gz point to the release page for updates instead of installing a second copy, and an AppImage update replaces the AppImage you start.
 - Clicking Install & Restart twice starts one installer, and old installers are deleted before the next download.
 - The warning before installing from another repository always names the repository the file came from.

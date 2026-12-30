@@ -4,12 +4,13 @@
  *
  * @module
  */
-import { clipboard } from 'electron';
 import {
   DEFAULT_STARTER_REGEX_PRESETS,
+  POE2_REGEX_MAX_LENGTH,
   searchPoE2BaseItems,
   type SavedRegexPreset,
 } from '@poetoolkit/core';
+import { gameClipboard } from '../clipboard.js';
 import type { MainContext } from '../context.js';
 import { createHandleIpc } from './handle-ipc.js';
 
@@ -121,8 +122,11 @@ export function registerRegexHandlers(ctx: MainContext): void {
   handleIpc(
     'regex:sendToGame',
     async (_ev, regex: string) => {
-      if (typeof regex !== 'string' || /[\r\n\0]/.test(regex) || regex.length > 256) {
-        return { ok: false, error: 'Search text must be a single line of at most 256 characters.' };
+      if (typeof regex !== 'string' || /[\r\n\0]/.test(regex) || regex.length > POE2_REGEX_MAX_LENGTH) {
+        return {
+          ok: false,
+          error: `Search text must be a single line of at most ${POE2_REGEX_MAX_LENGTH} characters.`,
+        };
       }
       const status = nativeBridge.overlay.getStatus();
       const focusWaitStart = Date.now();
@@ -144,7 +148,7 @@ export function registerRegexHandlers(ctx: MainContext): void {
       });
       // Only dispatch synthetic Ctrl+F/Ctrl+V when PoE 2 actually regained focus; otherwise
       // copy to clipboard without sending keystrokes into an unrelated foreground window.
-      return nativeBridge.input.sendSingleActionText(clipboard, regex, 'search-paste', {
+      return nativeBridge.input.sendSingleActionText(gameClipboard, regex, 'search-paste', {
         forceDispatch: afterFocus.gameFocused,
       });
     },

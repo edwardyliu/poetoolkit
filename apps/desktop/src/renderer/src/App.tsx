@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowDownToLine,
@@ -61,6 +61,7 @@ function AppShell({ enabledPlugins }: { enabledPlugins: typeof RENDERER_PLUGINS 
     dismissOverlayToGame,
   } = useToolkitStore();
 
+  const pressedBackdropRef = useRef(false);
   const [attempt, retry] = useState(0);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -196,8 +197,13 @@ function AppShell({ enabledPlugins }: { enabledPlugins: typeof RENDERER_PLUGINS 
   if (overlayStatus.gameAttached && overlayStatus.mode === 'interactive') {
     return (
       <div
+        // The browser reports a drag from a card to the backdrop as a click on the backdrop. Capture
+        // sees every press, also those a card stops.
+        onPointerDownCapture={(e) => {
+          pressedBackdropRef.current = e.target === e.currentTarget;
+        }}
         onClick={() => {
-          if (!stashCalibrating && !fullOverlayOpen) void dismissOverlayToGame();
+          if (pressedBackdropRef.current && !stashCalibrating && !fullOverlayOpen) void dismissOverlayToGame();
         }}
         className="relative h-full w-full bg-transparent"
       >

@@ -9,6 +9,7 @@ import {
 } from '@poetoolkit/core';
 import { useToolkitStore } from '../../store/useToolkitStore.js';
 import { logUiAction } from '../../lib/debug-log.js';
+import { setHudMouseCapture } from '../../lib/hud-mouse-capture.js';
 import { cn } from '../../lib/utils.js';
 import { usePobTreeGraph } from './usePobTreeGraph.js';
 
@@ -94,7 +95,7 @@ export function NextPassiveNodesHud() {
         useToolkitStore.getState().overlayStatus.mode === 'hud-passthrough'
       ) {
         capturingMouseRef.current = false;
-        void window.poetoolkit.setOverlayMousePassthrough(true, true);
+        setHudMouseCapture(capturingMouseRef, null);
       }
       return;
     }
@@ -118,17 +119,7 @@ export function NextPassiveNodesHud() {
       }
       if (capturingMouseRef.current === capture) return;
       capturingMouseRef.current = capture;
-      if (capture && widgetRef.current) {
-        const r = widgetRef.current.getBoundingClientRect();
-        void window.poetoolkit.setOverlayMousePassthrough(false, true, {
-          x: Math.round(r.left),
-          y: Math.round(r.top),
-          width: Math.round(r.width),
-          height: Math.round(r.height),
-        });
-      } else {
-        void window.poetoolkit.setOverlayMousePassthrough(true, true);
-      }
+      setHudMouseCapture(capturingMouseRef, capture ? widgetRef.current : null);
     };
 
     const onMouseMove = (ev: MouseEvent) => {
@@ -166,7 +157,7 @@ export function NextPassiveNodesHud() {
         useToolkitStore.getState().overlayStatus.mode === 'hud-passthrough'
       ) {
         capturingMouseRef.current = false;
-        void window.poetoolkit.setOverlayMousePassthrough(true, true);
+        setHudMouseCapture(capturingMouseRef, null);
       }
     };
   }, [visible]);

@@ -7,7 +7,7 @@
  *
  * @module
  */
-import { clipboard, screen } from 'electron';
+import { screen } from 'electron';
 import {
   findPluginByHotkeyAction,
   parsePoE2Item,
@@ -15,6 +15,7 @@ import {
   type ToolModuleId,
 } from '@poetoolkit/core';
 import type { HotkeyRegistration, LogicalHotkeyAction } from '@poetoolkit/native-os';
+import { gameClipboard } from './clipboard.js';
 import type { MainContext } from './context.js';
 import type { AnchorPoint, HotkeyTriggeredEvent } from './ipc-contract.js';
 import { enrichParsedItem } from './services/economy.js';
@@ -108,7 +109,7 @@ export async function handleHotkeyAction(
   let payload: HotkeyTriggeredEvent = { action, anchorPoint };
 
   if (action === 'priceCheck') {
-    const rawText = await nativeBridge.input.captureHoveredItemText(clipboard, true);
+    const rawText = await nativeBridge.input.captureHoveredItemText(gameClipboard, true);
     const captured = await enrichParsedItem(ctx, rawText ? parsePoE2Item(rawText) : null);
 
     if (!captured.item && status.gameAttached) {

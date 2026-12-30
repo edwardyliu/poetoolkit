@@ -11,6 +11,7 @@ const vendorDialogue: GameLogEvent = {
   npcName: 'Renly',
   timestamp: '2026/12/15 10:00:00',
 };
+const inTown: GameLogEvent = { type: 'zone-entered', zoneName: 'Clearfell Encampment', timestamp: 't' };
 const inGameHud: TestContextOptions['overlay'] = { gameAttached: true, mode: 'hud-passthrough' };
 
 let t: TestContext;
@@ -53,6 +54,7 @@ describe('subscribeBridgeEvents', () => {
 
   it("opens the regex builder in vendor mode on NPC dialogue, from the plugin's trigger", async () => {
     await setup({ overlay: inGameHud });
+    t.emitGameLog(inTown);
     t.emitGameLog(vendorDialogue);
 
     expect(t.sent()).toContainEqual([
@@ -62,23 +64,36 @@ describe('subscribeBridgeEvents', () => {
     expect(t.overlayStatus.mode).toBe('interactive');
   });
 
+  it.each(['Vastiri Outskirts', 'The Trial of the Sekhemas', null])(
+    'does not take focus on NPC dialogue outside a town (%s)',
+    async (zoneName) => {
+      await setup({ overlay: inGameHud });
+      if (zoneName) t.emitGameLog({ type: 'zone-entered', zoneName, timestamp: 't' });
+      t.emitGameLog(vendorDialogue);
+      expect(t.overlayStatus.mode).toBe('hud-passthrough');
+      expect(channels()).not.toContain('event:hotkeyTriggered');
+    },
+  );
+
   it('does not open a panel when the game is not attached or a panel is already open', async () => {
     await setup();
+    t.emitGameLog(inTown);
     t.emitGameLog(vendorDialogue);
     t.overlayStatus.gameAttached = true;
     t.overlayStatus.mode = 'interactive';
     t.emitGameLog(vendorDialogue);
-    expect(channels()).toEqual(['event:gameLog', 'event:gameLog']);
+    expect(channels()).toEqual(['event:gameLog', 'event:gameLog', 'event:gameLog']);
   });
 
   it('respects the plugin toggle and enabled state', async () => {
     await setup({ overlay: inGameHud });
+    t.emitGameLog(inTown);
     await t.ctx.registry.updatePluginConfig('regex-builder', { autoOpenOnVendorDialogue: false });
     t.emitGameLog(vendorDialogue);
     await t.ctx.registry.updatePluginConfig('regex-builder', { autoOpenOnVendorDialogue: true });
     await t.ctx.registry.setEnabled('regex-builder', false);
     t.emitGameLog(vendorDialogue);
-    expect(channels()).toEqual(['event:gameLog', 'event:gameLog']);
+    expect(channels()).toEqual(['event:gameLog', 'event:gameLog', 'event:gameLog']);
     expect(t.overlayStatus.mode).toBe('hud-passthrough');
   });
 

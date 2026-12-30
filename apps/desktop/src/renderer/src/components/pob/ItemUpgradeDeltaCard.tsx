@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Shield, Sparkles, X } from 'lucide-react';
 import { POB_PLUGIN, selectPluginConfig } from '@poetoolkit/core';
 import { useToolkitStore } from '../../store/useToolkitStore.js';
+import { setHudMouseCapture } from '../../lib/hud-mouse-capture.js';
 import { cn, getRarityStyles } from '../../lib/utils.js';
 import {
   deltaToneClass,
@@ -60,7 +61,7 @@ export function ItemUpgradeDeltaCard() {
         useToolkitStore.getState().overlayStatus.mode === 'hud-passthrough'
       ) {
         capturingMouseRef.current = false;
-        void window.poetoolkit.setOverlayMousePassthrough(true, true);
+        setHudMouseCapture(capturingMouseRef, null);
       }
       return;
     }
@@ -85,17 +86,7 @@ export function ItemUpgradeDeltaCard() {
       }
       if (capturingMouseRef.current === capture) return;
       capturingMouseRef.current = capture;
-      if (capture && cardRef.current) {
-        const r = cardRef.current.getBoundingClientRect();
-        void window.poetoolkit.setOverlayMousePassthrough(false, true, {
-          x: Math.round(r.left),
-          y: Math.round(r.top),
-          width: Math.round(r.width),
-          height: Math.round(r.height),
-        });
-      } else {
-        void window.poetoolkit.setOverlayMousePassthrough(true, true);
-      }
+      setHudMouseCapture(capturingMouseRef, capture ? cardRef.current : null);
     };
 
     const onMouseMove = (ev: MouseEvent) => {
@@ -133,7 +124,7 @@ export function ItemUpgradeDeltaCard() {
         useToolkitStore.getState().overlayStatus.mode === 'hud-passthrough'
       ) {
         capturingMouseRef.current = false;
-        void window.poetoolkit.setOverlayMousePassthrough(true, true);
+        setHudMouseCapture(capturingMouseRef, null);
       }
     };
   }, [visible]);

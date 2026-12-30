@@ -133,6 +133,13 @@ export interface ClipboardLike {
   readText(): string | Promise<string>;
   /** Writes plain text to the clipboard (synchronous in tests, Promise-returning in Electron 45+). */
   writeText(text: string): void | Promise<void>;
+  /**
+   * Copies non-text content (an image, copied files) before the adapter borrows the clipboard.
+   * Without it, only text is restored afterwards.
+   *
+   * @returns A function that puts the content back, or `null` when there is nothing to keep.
+   */
+  saveAll?(): Promise<(() => Promise<void>) | null>;
 }
 
 /**
@@ -258,7 +265,7 @@ export interface IInputHookAdapter {
    * the currently focused search input while preserving the user's prior clipboard.
    *
    * @param clipboard - Clipboard used to stage the text; restored afterwards.
-   * @param text - Command or search text; validated by `validateSingleActionChatCommand`.
+   * @param text - A command, validated by `validateSingleActionChatCommand`, or one line of search text.
    * @param mode - `chat-command` opens chat and sends; `search-paste` pastes into the focused field.
    * @param options - `forceDispatch` skips the game-focus check. Pass `true` only after confirming
    *   that the game window has focus; otherwise the keys go to whichever window is in front.

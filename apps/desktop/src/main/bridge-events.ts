@@ -5,7 +5,7 @@
  * @module
  */
 import type { BrowserWindow } from 'electron';
-import { applySession, findAutoOpenTrigger, type ToolModuleId } from '@poetoolkit/core';
+import { applySession, findAutoOpenTrigger, isPoE2TownZone, type ToolModuleId } from '@poetoolkit/core';
 import type { GameLogEvent } from '@poetoolkit/native-os';
 import { sendToRenderer, type MainContext } from './context.js';
 import type { HotkeyTriggeredEvent } from './ipc-contract.js';
@@ -16,7 +16,8 @@ import { focusMainWindowSoon } from './window.js';
  * (see `findAutoOpenTrigger`), but only while the overlay is attached to the game in
  * click-through `hud-passthrough` mode. The panel opens like the plugin's hotkey: an
  * `event:hotkeyTriggered` carrying the trigger's `panelParams`, then `interactive` mode and
- * focus.
+ * focus. NPC dialogue counts only in a town or hideout: NPCs also speak during fights, and a
+ * player can have an NPC's name.
  *
  * @param ctx - Host context.
  * @param mainWindow - The live overlay window.
@@ -29,6 +30,7 @@ export function openPanelForGameLogEvent(
   event: GameLogEvent,
 ): boolean {
   const { nativeBridge } = ctx;
+  if (event.type === 'vendor-interaction' && !isPoE2TownZone(ctx.state.currentZone)) return false;
   const match = findAutoOpenTrigger(ctx.registry.listSnapshots(), event.type);
   if (!match || !nativeBridge.overlay.getStatus().gameAttached) return false;
   const status = nativeBridge.overlay.getStatus();

@@ -4,8 +4,8 @@
  *
  * @module
  */
-import { clipboard } from 'electron';
 import { estimateItemSellPrice, parsePoE2Item } from '@poetoolkit/core';
+import { gameClipboard } from '../clipboard.js';
 import type { MainContext } from '../context.js';
 import type { TradeSearchRequest, TradeSearchWithEstimateResult } from '../ipc-contract.js';
 import { enrichParsedItem, refreshAndCacheEconomy } from '../services/economy.js';
@@ -36,7 +36,7 @@ export function registerMarketHandlers(ctx: MainContext): void {
   });
 
   handleIpc('market:captureClipboardItem', async () => {
-    const raw = await nativeBridge.input.captureHoveredItemText(clipboard, true);
+    const raw = await nativeBridge.input.captureHoveredItemText(gameClipboard, true);
     return enrichParsedItem(ctx, raw ? parsePoE2Item(raw) : null);
   });
 

@@ -6,7 +6,8 @@
  * 2. No chained commands, delays, loops, or multi-action sequences.
  * 3. No memory reading or automated gameplay actions.
  *
- * Every text PoEToolkit sends to the game must pass {@link validateSingleActionChatCommand}.
+ * Every chat command PoEToolkit sends must pass {@link validateSingleActionChatCommand}. Text pasted
+ * into the game's search box causes no server action; the input adapters limit it to one line.
  *
  * @module
  */
