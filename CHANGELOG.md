@@ -45,6 +45,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PoB passive tree: upstream mastery artwork placeholders (`isOnlyImage`) are no longer drawn as 435 allocatable phantom nodes, and pathing keeps the main tree and each ascendancy in separate point pools (main-tree clicks could previously path into an ascendancy).
 - PoB level-up guidance ignores party members' level-ups from `Client.txt` (the player's character is `trackedCharacterName`, or learned from the first level-up matching the active build's class), and character names are no longer written to the dev log.
 - The PoB clipboard observer only reads the clipboard while Path of Exile 2 is in front (or the interactive overlay is on it), never while the game is not running.
+- Trade searches and stash sync respect every GGG rate-limit window and any active cooldown, so quick repeated price checks no longer risk a long lockout. When the wait is long, the price check shows the remaining time instead of hanging, and a stalled connection no longer blocks later requests.
+- Prices no longer mix leagues when poe.ninja is unreachable after a league switch, a single failed poe.ninja category keeps its last known prices, and exchange rates are correct when poe.ninja lists prices in Divine or Chaos Orbs.
+- Price estimates count only the modifiers the trade search could really filter by, and mark listing prices of stackable items as per unit.
+- Regex builder: base names with parentheses (for example `Waystone (Tier 15)`) and minimum values or items of 1000 and more now match, and the bow, staff, ring, and body armour slot filters no longer pick up crossbows, quarterstaves, "Dualstring" bows, or `Armour:` lines. Presets saved earlier keep their old expression until saved again.
+- Stash tabs that share a name keep their place in the tab order, and importing a stash file with such tabs no longer loses items.
+- A community route card with an unusual ID such as `constructor` no longer hides all route cards.
+- Plugins: disabling a plugin also disables plugins that depend on it indirectly, and Settings says when a plugin's invalid saved settings were reset.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
