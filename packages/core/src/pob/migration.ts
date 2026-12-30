@@ -11,6 +11,7 @@
  *
  * @module
  */
+import { resolvePobBuildStages, type PobBuildStageSelection } from './ingame-build-codec.js';
 import {
   parsePobItemDetails,
   type PobParsedItemDetails,
@@ -210,13 +211,13 @@ export interface PobMigrationPlanInput {
   targetBuild: PobBuildDocument;
   /** Optional 0-based tree spec index on `targetBuild` (defaults to `targetBuild.activeSpecIndex`). */
   targetSpecIndex?: number;
-  /** Optional item-set ID on `targetBuild` (defaults to `targetBuild.activeItemSetId`). */
+  /** Optional item-set ID on `targetBuild` (defaults to the item set of the chosen stage). */
   targetItemSetId?: number;
   /** Optional source build representing current character progress (`null`/`undefined` = from-progress mode). */
   sourceBuild?: PobBuildDocument | null;
   /** Optional 0-based tree spec index on `sourceBuild` (defaults to `sourceBuild.activeSpecIndex`). */
   sourceSpecIndex?: number;
-  /** Optional item-set ID on `sourceBuild` (defaults to `sourceBuild.activeItemSetId`). */
+  /** Optional item-set ID on `sourceBuild` (defaults to the item set of the chosen stage). */
   sourceItemSetId?: number;
   /** Optional live character level override (for example from `Client.txt` or user input). */
   currentLevelOverride?: number;
@@ -255,23 +256,24 @@ function resolveSpec(doc: PobBuildDocument, index?: number): PobTreeSpec | undef
   return doc.treeSpecs[idx] ?? doc.treeSpecs[0];
 }
 
-function resolveItemSet(doc: PobBuildDocument, itemSetId?: number): PobItemSet | undefined {
-  const id = itemSetId ?? doc.activeItemSetId;
-  return doc.itemSets.find((s) => s.id === id) ?? doc.itemSets[0];
+/** Gems and gear belong to the chosen stage, not to whichever sets are active in the build. */
+function resolveStage(doc: PobBuildDocument, specIndex: number): PobBuildStageSelection {
+  const stages = resolvePobBuildStages(doc);
+  return stages[specIndex] ?? stages[0];
+}
+
+function resolveItemSet(
+  doc: PobBuildDocument,
+  stage: PobBuildStageSelection,
+  itemSetId?: number,
+): PobItemSet | undefined {
+  return doc.itemSets.find((s) => s.id === itemSetId) ?? stage.itemSet ?? undefined;
 }
 
 function indexItemsById(doc: PobBuildDocument): Map<number, PobBuildItem> {
   const m = new Map<number, PobBuildItem>();
   for (const item of doc.items) m.set(item.id, item);
   return m;
-}
-
-function resolveSkillGroups(doc: PobBuildDocument): PobSkillGroup[] {
-  if (doc.skillSets && doc.skillSets.length > 0) {
-    const active = doc.skillSets.find((s) => s.id === doc.activeSkillSetId) ?? doc.skillSets[0];
-    if (active && active.skillGroups.length > 0) return active.skillGroups;
-  }
-  return doc.skillGroups;
 }
 
 function toMigrationNode(
@@ -614,7 +616,8 @@ export function buildPobMigrationPlan(input: PobMigrationPlanInput): PobMigratio
   const { targetBuild, sourceBuild, treeGraph } = input;
   const targetSpecIdx = input.targetSpecIndex ?? targetBuild.activeSpecIndex;
   const targetSpec = resolveSpec(targetBuild, targetSpecIdx);
-  const targetItemSet = resolveItemSet(targetBuild, input.targetItemSetId);
+  const targetStage = resolveStage(targetBuild, targetSpecIdx);
+  const targetItemSet = resolveItemSet(targetBuild, targetStage, input.targetItemSetId);
   const targetItemsById = indexItemsById(targetBuild);
 
   const isSameBuildStageCompare = Boolean(sourceBuild && sourceBuild.id === targetBuild.id);
@@ -626,7 +629,9 @@ export function buildPobMigrationPlan(input: PobMigrationPlanInput): PobMigratio
 
   const sourceSpecIdx = sourceBuild ? (input.sourceSpecIndex ?? sourceBuild.activeSpecIndex) : -1;
   const sourceSpec = sourceBuild ? resolveSpec(sourceBuild, sourceSpecIdx) : undefined;
-  const sourceItemSet = sourceBuild ? resolveItemSet(sourceBuild, input.sourceItemSetId) : undefined;
+  const sourceStage = sourceBuild ? resolveStage(sourceBuild, sourceSpecIdx) : undefined;
+  const sourceItemSet =
+    sourceBuild && sourceStage ? resolveItemSet(sourceBuild, sourceStage, input.sourceItemSetId) : undefined;
   const sourceItemsById = sourceBuild ? indexItemsById(sourceBuild) : new Map<number, PobBuildItem>();
 
   const currentLevel = Math.max(
@@ -729,11 +734,9 @@ export function buildPobMigrationPlan(input: PobMigrationPlanInput): PobMigratio
   });
 
   // 3. Skill & Support Gem Transitions
-  const sourceSkillGroups = sourceBuild ? resolveSkillGroups(sourceBuild) : [];
-  const targetSkillGroups = resolveSkillGroups(targetBuild);
   const gemPlan = buildGemTransitionSteps(
-    sourceSkillGroups,
-    targetSkillGroups,
+    sourceStage?.skillGroups ?? [],
+    targetStage.skillGroups,
     targetBuild.mainSocketGroup,
   );
 
