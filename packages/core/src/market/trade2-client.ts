@@ -283,7 +283,6 @@ export function mapItemClassToTrade2Category(itemClass: string): {
  * Every request goes through a {@link GggDynamicRateLimiter} fed by GGG's response headers.
  */
 export class Trade2Client {
-  private readonly rateLimiter = new GggDynamicRateLimiter();
   private statDictionary = new Map<string, TradeStatEntry[]>();
   private statsLoaded = false;
 
@@ -295,10 +294,16 @@ export class Trade2Client {
 
   private searchCache = new Map<string, { expiresAt: number; result: TradeSearchResult }>();
 
-  /** @param fetcher - HTTP client used for Trade2 requests. */
-  constructor(private readonly fetcher: FetchLike) {}
+  /**
+   * @param fetcher - HTTP client used for Trade2 requests.
+   * @param rateLimiter - Limiter shared with other clients of GGG's API (default: its own).
+   */
+  constructor(
+    private readonly fetcher: FetchLike,
+    private readonly rateLimiter = new GggDynamicRateLimiter(),
+  ) {}
 
-  /** Returns the live rate-limit state of this client. */
+  /** Returns the live rate-limit state, including requests of clients that share the limiter. */
   getRateLimitSnapshot(): RateLimitSnapshot {
     return this.rateLimiter.getSnapshot();
   }
