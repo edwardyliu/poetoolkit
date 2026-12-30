@@ -675,6 +675,7 @@ describe('PoE 2 native in-game Build Planner (.build) codec', () => {
       const { doc, warnings } = importInGameBuildJsonToPob(
         JSON.stringify({
           name: 'Stages',
+          ascendancy: 'Warrior1',
           inventory_slots: levels.map((level_interval, i) => ({
             inventory_id: 'Helm1',
             additional_text: `<white>{<b>{Helmet ${i + 1}}}`,
@@ -745,5 +746,38 @@ describe('PoE 2 native in-game Build Planner (.build) codec', () => {
     expect(imported.doc.treeSpecs.map((s) => s.attributeChoices)).toEqual([{ '11': 'str' }, { '11': 'dex' }]);
     const noted = JSON.stringify({ name: 'Note', passives: [{ id: 'strength89', additional_text: 'take +5 Strength' }] });
     expect(importInGameBuildJsonToPob(noted, ctx).doc.treeSpecs[0].attributeChoices).toEqual({});
+  });
+
+  it('warns when a .build file does not tell its class', () => {
+    const graph = makeSampleTreeGraph();
+    const cls = (id: number, name: string, startNodeId: number) => ({ id, name, startNodeId, ascendancies: [] });
+    const importWith = (classes: PobTreeGraph['classes'], passives?: string[]) => {
+      const { doc, warnings } = importInGameBuildJsonToPob(JSON.stringify({ name: 'No ascendancy', passives }), {
+        treeGraph: { ...graph, classes },
+      });
+      return { name: doc.className, id: doc.treeSpecs[0].classId, warning: warnings[0] };
+    };
+    // Classes that share a start node
+    const shared = importWith([cls(4, 'Shadow', 10), cls(10, 'Monk', 10)], ['unknown_node', 'warrior_start']);
+    expect(shared).toMatchObject({ name: 'Shadow', id: 4, warning: expect.stringContaining('Shadow or Monk') });
+    expect(importWith([cls(6, 'Warrior', 10)], ['warrior_start'])).toEqual({ name: 'Warrior', id: 6, warning: undefined });
+    // No start node: the name and ID of the fallback belong together
+    const unknown = { warning: expect.stringContaining('could not be determined') };
+    expect(importWith([cls(1, 'Witch', 9), cls(2, 'Ranger', 8)])).toMatchObject({ name: 'Ranger', id: 2, ...unknown });
+    expect(importWith([cls(6, 'Warrior', 10)])).toMatchObject({ name: 'Warrior', id: 6, ...unknown });
+  });
+
+  it('leaves the item status out of the exported modifiers', () => {
+    for (const status of ['Corrupted', 'Twice Corrupted', 'Sanctified']) {
+      const markup = formatItemAdditionalTextMarkup({
+        id: 1,
+        name: 'Doom Loop',
+        baseType: 'Gold Ring',
+        rarity: 'Rare',
+        rawText: `Rarity: Rare\nDoom Loop\nGold Ring\n--------\n+50 to maximum Life\n--------\n${status}`,
+      });
+      expect(markup).toContain('maximum Life');
+      expect(markup).not.toContain(status);
+    }
   });
 });

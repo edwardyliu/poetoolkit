@@ -141,10 +141,15 @@ export interface ParsedItem {
   maxStackSize?: number;
   /** Number of rune sockets. */
   socketsCount?: number;
-  /** Whether the item is corrupted. */
+  /** Whether the item is corrupted, once or twice. */
   corrupted: boolean;
   /** Whether the item is mirrored. */
   mirrored: boolean;
+  /**
+   * Whether the item is sanctified: it can no longer be modified, but does not count as corrupted.
+   * Unset on items parsed by an older version.
+   */
+  sanctified?: boolean;
   /** Whether the item is unidentified. */
   unidentified: boolean;
   /** Requirements block. */

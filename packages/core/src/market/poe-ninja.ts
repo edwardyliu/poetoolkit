@@ -66,6 +66,12 @@ export interface EconomySnapshot {
   error?: string;
 }
 
+/** Aborts one stalled request, including its body. */
+const REQUEST_TIMEOUT_MS = 15_000;
+
+/** Longest time for all categories of one refresh together, so slow answers cannot add up. */
+const REFRESH_TIMEOUT_MS = 60_000;
+
 const POE2_EXCHANGE_CATEGORIES = [
   'Currency',
   'Runes',
@@ -212,6 +218,8 @@ export class PoeNinjaEconomyService {
    * place; for any other league they are replaced by the bundled reference prices
    * (`source: 'fallback'`).
    *
+   * A request that times out ends the download, and the categories after it count as failed.
+   *
    * If another league is requested or hydrated before the download ends, its result is dropped.
    *
    * @param league - Trade league name (blank means `Standard`).
@@ -227,16 +235,26 @@ export class PoeNinjaEconomyService {
     let divineToChaos: number | undefined;
     let lastError: string | undefined;
     const failedCategories = new Map<string, string>();
+    const deadline = Date.now() + REFRESH_TIMEOUT_MS;
+    const nextSignal = () =>
+      AbortSignal.timeout(Math.max(0, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now())));
+    let timedOut = false;
 
     // 1. Fetch PoE 2 Exchange Overview categories
     for (const category of POE2_EXCHANGE_CATEGORIES) {
+      if (timedOut) {
+        failedCategories.set(category, lastError ?? '');
+        continue;
+      }
       const url = `https://poe.ninja/poe2/api/economy/exchange/current/overview?league=${encodeURIComponent(cleanLeague)}&type=${encodeURIComponent(category)}`;
+      const signal = nextSignal();
       try {
         const res = await this.fetcher(url, {
           headers: {
             Accept: 'application/json',
             'User-Agent': POETOOLKIT_USER_AGENT,
           },
+          signal,
         });
         if (!res.ok) {
           lastError = `poe.ninja ${category} HTTP ${res.status}`;
@@ -296,20 +314,28 @@ export class PoeNinjaEconomyService {
           fetchedAny = true;
         }
       } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
+        timedOut = signal.aborted;
+        if (timedOut) lastError = `poe.ninja ${category} timed out`;
+        else lastError = err instanceof Error ? err.message : String(err);
         failedCategories.set(category, lastError);
       }
     }
 
     // 2. Fetch PoE 2 Stash Unique Item Overviews
     for (const category of POE2_STASH_CATEGORIES) {
+      if (timedOut) {
+        failedCategories.set(category, lastError ?? '');
+        continue;
+      }
       const url = `https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=${encodeURIComponent(cleanLeague)}&type=${encodeURIComponent(category)}`;
+      const signal = nextSignal();
       try {
         const res = await this.fetcher(url, {
           headers: {
             Accept: 'application/json',
             'User-Agent': POETOOLKIT_USER_AGENT,
           },
+          signal,
         });
         if (!res.ok) {
           lastError = `poe.ninja ${category} HTTP ${res.status}`;
@@ -355,7 +381,9 @@ export class PoeNinjaEconomyService {
           fetchedAny = true;
         }
       } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
+        timedOut = signal.aborted;
+        if (timedOut) lastError = `poe.ninja ${category} timed out`;
+        else lastError = err instanceof Error ? err.message : String(err);
         failedCategories.set(category, lastError);
       }
     }

@@ -1609,7 +1609,8 @@ export class PobService {
       }
       const report = buildPobTreeArtReport(graph, { presentSheets });
       this.updater.recordArtReport(report);
-      this.callbacks.log?.(report.status === 'ok' ? 'info' : 'warn', 'POB', 'assets:report', {
+      const expected = report.issues.every((i) => i.severity === 'info');
+      this.callbacks.log?.(expected ? 'info' : 'warn', 'POB', 'assets:report', {
         runtimeVersion: report.runtimeVersion,
         treeVersion: report.treeVersion,
         status: report.status,

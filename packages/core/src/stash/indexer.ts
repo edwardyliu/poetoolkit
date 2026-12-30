@@ -579,6 +579,7 @@ export function parseImportedStashSnapshotJson(
               rarity: typeof row.rarity === 'string' ? row.rarity : undefined,
               ilvl: typeof row.itemLevel === 'number' ? row.itemLevel : undefined,
               explicitMods: Array.isArray(row.mods) ? row.mods : undefined,
+              corrupted: Boolean(row.corrupted),
             });
       if (!searchableText) continue;
       tabSet.add(tabName);

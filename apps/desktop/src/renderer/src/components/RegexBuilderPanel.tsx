@@ -123,7 +123,9 @@ export function RegexBuilderPanel() {
   const [stashSetupOpen, setStashSetupOpen] = useState(false);
   const [regexTesterOpen, setRegexTesterOpen] = useState(false);
   const [accountDraft, setAccountDraft] = useState(settings.stashSearch.accountName);
-  const [tabOrderDraft, setTabOrderDraft] = useState(settings.stashSearch.tabOrder.join(', '));
+  // Every settings reply is a new copy, so only the text tells whether the saved order changed.
+  const savedTabOrder = settings.stashSearch.tabOrder.join(', ');
+  const [tabOrderDraft, setTabOrderDraft] = useState(savedTabOrder);
   const [testSample, setTestSample] = useState(
     POE2_SAMPLE_ITEMS.find((s) => s.id === 'magic-sceptre')?.clipboardText ?? '',
   );
@@ -133,8 +135,8 @@ export function RegexBuilderPanel() {
   }, [settings.stashSearch.accountName]);
 
   useEffect(() => {
-    setTabOrderDraft(settings.stashSearch.tabOrder.join(', '));
-  }, [settings.stashSearch.tabOrder]);
+    setTabOrderDraft(savedTabOrder);
+  }, [savedTabOrder]);
 
   useEffect(() => {
     const timer = setTimeout(() => {

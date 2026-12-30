@@ -323,7 +323,8 @@ export class PluginRegistry {
 
   /**
    * Shuts every plugin down in reverse dependency order: `onDisable` for enabled plugins,
-   * then `onDispose`. Hook failures are logged and never abort the shutdown.
+   * then `onDispose`. Hook failures are logged and never abort the shutdown; a failing
+   * `onDisable` is also recorded as `HOOK_FAILED`.
    *
    * After this resolves every plugin is `disabled`; call {@link PluginRegistry.initializeAll}
    * to start again.
@@ -335,19 +336,16 @@ export class PluginRegistry {
     for (const id of order) {
       const rec = this.records.get(id);
       if (!rec) continue;
+      if (rec.enabled) await this.disableRecord(rec);
       try {
-        if (rec.enabled) {
-          await rec.definition.onDisable?.(this.createContext(rec));
-          rec.enabled = false;
-        }
         await rec.definition.onDispose?.(this.createContext(rec));
-        rec.status = 'disabled';
       } catch (err) {
         this.logger?.error('PLUGIN', 'plugin:dispose-error', {
           pluginId: id,
           error: errorMessage(err),
         });
       }
+      rec.status = 'disabled';
     }
     this.initialized = false;
   }

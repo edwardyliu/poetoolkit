@@ -26,6 +26,7 @@ import { cn, getRarityStyles } from '../../lib/utils.js';
 import { LevelInput } from '../DraftInput.js';
 import { PobItemStatsBody } from './PobItemStatsBody.js';
 import { toItemRarity } from './pob-format.js';
+import { usePobTreeGraphOfVersion } from './usePobTreeGraph.js';
 
 interface PobMigrationGuideProps {
   /** Target PoB 2 build currently selected in the panel. */
@@ -54,8 +55,6 @@ const TONE_BADGE_CLASSES: Record<PobMigrationStep['tone'], string> = {
 export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGuideProps) {
   const {
     pobBuilds,
-    pobTreeGraph,
-    pobTreeLoading,
     pobBusy,
     characterLevel,
     pobCreateBuild,
@@ -91,6 +90,13 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
     Math.max(0, targetBuild.activeSpecIndex - 1),
   );
   const [targetSpecIdx, setTargetSpecIdx] = useState<number>(targetBuild.activeSpecIndex);
+  // The plan walks the tree of the stage it leads to, which is not always the stage on screen.
+  const targetTreeVersion = targetBuild.treeSpecs[targetSpecIdx]?.treeVersion ?? '';
+  const {
+    graph: targetTreeGraph,
+    loading: targetTreeLoading,
+    error: targetTreeError,
+  } = usePobTreeGraphOfVersion(targetTreeVersion);
 
   const [progressLevel, setProgressLevel] = useState<number>(
     () => characterLevel?.level ?? Math.max(1, Math.min(targetBuild.level, targetBuild.level > 20 ? targetBuild.level - 15 : 1)),
@@ -165,14 +171,14 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
     if (targetBuild.ascendancyName && targetBuild.ascendancyName !== 'None') {
       names.add(targetBuild.ascendancyName);
     }
-    const cls = pobTreeGraph?.classes.find(
+    const cls = targetTreeGraph?.classes.find(
       (c) => c.name.toLowerCase() === targetBuild.className.toLowerCase(),
     );
     for (const asc of cls?.ascendancies ?? []) {
       if (asc.name) names.add(asc.name);
     }
     return [...names];
-  }, [pobTreeGraph, targetBuild.ascendancyName, targetBuild.className]);
+  }, [targetTreeGraph, targetBuild.ascendancyName, targetBuild.className]);
   // The choice may belong to the class of a build shown earlier.
   const progressAscendancy = ascendancyOptions.includes(chosenAscendancy) ? chosenAscendancy : 'None';
 
@@ -184,7 +190,7 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
         targetSpecIndex: targetSpecIdx,
         sourceBuild: targetBuild,
         sourceSpecIndex: sourceSpecIdx,
-        treeGraph: pobTreeGraph,
+        treeGraph: targetTreeGraph,
         targetSummary,
       });
     }
@@ -195,7 +201,7 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
         sourceBuild: sourceBuildRecord.doc,
         sourceSummary: sourceBuildRecord.summary,
         targetSummary,
-        treeGraph: pobTreeGraph,
+        treeGraph: targetTreeGraph,
       });
     }
     return buildPobMigrationPlan({
@@ -205,12 +211,12 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
       currentLevelOverride: progressLevel,
       currentAscendancyOverride: progressAscendancy,
       targetSummary,
-      treeGraph: pobTreeGraph,
+      treeGraph: targetTreeGraph,
     });
   }, [
     hasMultipleSpecs,
     mode,
-    pobTreeGraph,
+    targetTreeGraph,
     progressAscendancy,
     progressLevel,
     sourceBuildRecord,
@@ -278,6 +284,11 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
       : mode === 'build-to-build' && sourceBuildRecord
         ? { build: sourceBuildRecord.doc, specIndex: sourceBuildRecord.doc.activeSpecIndex }
         : null;
+
+  // The HUD draws the tree of the stage it follows, so it cannot show nodes of another tree version.
+  const queueTreeDiffers =
+    queueTarget !== null &&
+    (queueTarget.build.treeSpecs[queueTarget.specIndex]?.treeVersion ?? '') !== targetTreeVersion;
 
   const handlePushToHud = async () => {
     if (!queueTarget) return;
@@ -428,9 +439,13 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
             {queueTarget && plan.allocateOrderNodeIds.length > 0 && (
               <button
                 type="button"
-                disabled={pobBusy}
+                disabled={pobBusy || queueTreeDiffers}
                 onClick={() => void handlePushToHud()}
-                title="Queue this migration's passives, in order, on the stage or build you are migrating from"
+                title={
+                  queueTreeDiffers
+                    ? 'The two stages use different passive tree versions, so the HUD cannot show these nodes'
+                    : "Queue this migration's passives, in order, on the stage or build you are migrating from"
+                }
                 className="inline-flex items-center gap-1 rounded-lg border border-sky-500/45 bg-sky-500/15 px-2 py-1 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
               >
                 <Sparkles className="h-3 w-3" />
@@ -641,7 +656,13 @@ export function PobMigrationGuide({ targetBuild, targetSummary }: PobMigrationGu
         </div>
       )}
 
-      {pobTreeLoading && !pobTreeGraph && (
+      {targetTreeError && (
+        <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-[10.5px] text-red-200">
+          {targetTreeError}
+        </div>
+      )}
+
+      {targetTreeLoading && (
         <div className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-obsidian-900/70 px-2.5 py-1.5 text-[10.5px] text-zinc-400">
           <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
           Loading upstream passive tree graph to resolve node names and safe respec ordering...

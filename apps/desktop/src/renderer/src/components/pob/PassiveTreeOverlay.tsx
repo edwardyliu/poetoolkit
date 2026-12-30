@@ -21,6 +21,7 @@ import { useToolkitStore } from '../../store/useToolkitStore.js';
 import { cn } from '../../lib/utils.js';
 import { PassiveTreeCanvas } from './PassiveTreeCanvas.js';
 import { formatPobNumber } from './pob-format.js';
+import { usePobTreeGraph } from './usePobTreeGraph.js';
 
 /**
  * Full-viewport translucent Passive Skill Tree Overlay (`Ctrl+Shift+T`).
@@ -35,9 +36,7 @@ export function PassiveTreeOverlay() {
     pobBuilds,
     pobActiveBuild,
     pobActiveSummary,
-    pobTreeGraph,
     pobTreeLoading,
-    pobTreeError,
     pobTreeCompareOverride,
     setPobTreeOverlayOpen,
     setPobTreeCompareOverride,
@@ -56,12 +55,6 @@ export function PassiveTreeOverlay() {
   const [focusTarget, setFocusTarget] = useState<{ nodeId: number; nonce: number } | null>(null);
   const [matchCursor, setMatchCursor] = useState(0);
 
-  useEffect(() => {
-    if (!pobTreeGraph && !pobTreeLoading && !pobTreeError) {
-      void pobLoadTreeGraph();
-    }
-  }, [pobLoadTreeGraph, pobTreeError, pobTreeGraph, pobTreeLoading]);
-
   // Every way of closing the overlay unmounts it. The ID check keeps a fresh diff alive when React
   // StrictMode remounts the component in development.
   useEffect(
@@ -77,6 +70,7 @@ export function PassiveTreeOverlay() {
   const shownSpecIndex = pobTreeCompareOverride?.specIndex ?? pobActiveBuild?.activeSpecIndex ?? 0;
   const viewOnly = Boolean(pobActiveBuild && shownSpecIndex !== pobActiveBuild.activeSpecIndex);
   const activeSpec = pobActiveBuild?.treeSpecs[shownSpecIndex] ?? pobActiveBuild?.treeSpecs[0];
+  const { graph: pobTreeGraph, error: pobTreeError } = usePobTreeGraph(activeSpec);
   const allocatedNodes = activeSpec?.nodes ?? [];
   const plannedNodes = activeSpec?.plannedNodes ?? [];
   const weaponSet1Nodes = activeSpec?.weaponSet1Nodes ?? [];

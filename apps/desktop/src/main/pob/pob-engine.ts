@@ -1,8 +1,8 @@
 /**
  * Main-process controller for the isolated `worker_threads` PoB Lua calculation engine:
  * manages lazy worker startup, a strictly serialized RPC queue (one request inside the worker at
- * a time, timeouts measured from dispatch), worker recycling after a timeout or crash, latest-wins
- * coalescing of superseded requests, clean termination on plugin disable/shutdown, and disposable
+ * a time, timeouts measured from dispatch), worker recycling after a timeout, a crash, or running
+ * out of memory, latest-wins coalescing of superseded requests, clean termination on plugin disable/shutdown, and disposable
  * smoke-probe workers for auto-update verification.
  *
  * @module
@@ -37,8 +37,7 @@ export const RAINSI_LUA_524_WASM_SHA256 =
 
 /**
  * V8 heap limits applied to every PoB worker. They cover only its JavaScript heap: Lua's memory is
- * WebAssembly memory, which V8 does not count here, so only the request timeouts stop a calculation
- * that keeps allocating.
+ * WebAssembly memory, which the worker limits separately (`LUA_MEMORY_MAX_PAGES`).
  */
 const POB_WORKER_RESOURCE_LIMITS: ResourceLimits = {
   maxOldGenerationSizeMb: 768,
@@ -481,6 +480,7 @@ export class PobLuaWorkerEngine implements IPobLuaEngine {
       return await callProbe<PobSmokeProbeResult>({ type: 'smokeCheck' }, 20_000);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      // Running out of memory is not transient: a release that needs more than the limit is rejected.
       const transient = /timed out|Lua WASM|rainsi-lua|lua-5\.2\.4\.wasm/i.test(message);
       return {
         ok: false,
@@ -574,8 +574,15 @@ export class PobLuaWorkerEngine implements IPobLuaEngine {
     if (!current || current.id !== msg.id) return;
     clearTimeout(current.timer);
     this.inFlight = null;
-    if (msg.ok) current.entry.resolve(msg.result);
-    else current.entry.reject(new Error(msg.error));
+    if (msg.ok) {
+      current.entry.resolve(msg.result);
+    } else if (msg.outOfMemory) {
+      current.entry.reject(new PobEngineError('WORKER_ERROR', msg.error));
+      this.recycle(new PobEngineError('WORKER_ERROR', 'PoB Lua worker was restarted after it ran out of memory.'));
+      return;
+    } else {
+      current.entry.reject(new Error(msg.error));
+    }
     this.pump();
   }
 

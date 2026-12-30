@@ -128,17 +128,15 @@ export function testPoE2RegexMatch(poeRegex: string, sampleText: string): {
     tokens.push(match[1] ?? match[2]);
   }
 
+  // Compile every term first, so a syntax error is reported even when an earlier term does not match
+  const terms: Array<{ re: RegExp; isNegated: boolean }> = [];
   for (const rawToken of tokens) {
-    if (!rawToken) continue;
     const isNegated = rawToken.startsWith('!');
     const pattern = isNegated ? rawToken.slice(1) : rawToken;
     if (!pattern) continue;
 
     try {
-      const re = new RegExp(pattern, 'i');
-      const found = re.test(sampleText);
-      if (isNegated && found) return { matched: false };
-      if (!isNegated && !found) return { matched: false };
+      terms.push({ re: new RegExp(pattern, 'i'), isNegated });
     } catch (err) {
       return {
         matched: false,
@@ -147,5 +145,5 @@ export function testPoE2RegexMatch(poeRegex: string, sampleText: string): {
     }
   }
 
-  return { matched: true };
+  return { matched: terms.every(({ re, isNegated }) => re.test(sampleText) !== isNegated) };
 }
