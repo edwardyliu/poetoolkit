@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as electron from 'electron';
-import { bootstrap, type MainResources } from './bootstrap.js';
+import { bootstrap, releaseMainResources, type MainResources } from './bootstrap.js';
 
 vi.mock('electron', () => import('./testing/electron-mock.js'));
 const { app, dialog } = electron as unknown as typeof import('./testing/electron-mock.js');
@@ -38,6 +38,17 @@ it('quits without starting when another copy holds the lock', async () => {
   await Promise.resolve();
   expect(app.quit).toHaveBeenCalledTimes(1);
   expect(bootstrap).not.toHaveBeenCalled();
+});
+
+it('quits when the last window closes, on macOS too, and releases the resources once', async () => {
+  const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+  await import('./index.js');
+  const emit = (name: string) => app.on.mock.calls.find(([event]) => event === name)![1]();
+  app.quit.mockImplementationOnce(() => emit('will-quit'));
+  emit('window-all-closed');
+  expect(app.quit).toHaveBeenCalledTimes(1);
+  expect(releaseMainResources).toHaveBeenCalledTimes(1);
+  platform.mockRestore();
 });
 
 it('reports a startup failure and exits with an error code', async () => {
