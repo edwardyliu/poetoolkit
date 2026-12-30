@@ -46,6 +46,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A failed update check no longer postpones the next automatic check by four hours.
 - Releases are built with a locked `electron-builder`, publish only after every platform's checksums are verified, must match the app version, and mark tags such as `v1.1.0-beta.1` as prereleases.
 - The daily PoB sync no longer overwrites fixes that someone pushed to its pull request branch.
+- A crafted Path of Building share code, `pobb.in` link or item text can no longer freeze the app.
 - Installers now ship the bundled offline PoB runtime: `electron-builder.yml` resolved its `extraResources` paths from the wrong folder, so packaged builds silently left the snapshot out and needed a GitHub download on first launch.
 - PoB passive tree: upstream mastery artwork placeholders (`isOnlyImage`) are no longer drawn as 435 allocatable phantom nodes, and pathing keeps the main tree and each ascendancy in separate point pools (main-tree clicks could previously path into an ascendancy).
 - PoB level-up guidance ignores party members' level-ups from `Client.txt` (the player's character is `trackedCharacterName`, or learned from the first level-up matching the active build's class), and character names are no longer written to the dev log.

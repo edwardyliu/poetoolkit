@@ -4,6 +4,7 @@
  *
  * @module
  */
+import { splitItemLines } from './lines.js';
 import type {
   AffixType,
   DefenceMetrics,
@@ -32,15 +33,15 @@ const KNOWN_RARITIES: Record<string, ItemRarity> = {
 const ADVANCED_MOD_HEADER_RE =
   /^\{\s*(Prefix|Suffix|Implicit|Enchant|Rune|Corrupted Implicit|Master Crafted)?\s*Modifier(?:\s+"([^"]+)")?(?:\s*\(Tier:\s*(\d+)\))?(?:\s*[—–-]\s*(.+?))?\s*\}$/i;
 
-const RANGE_PAIR_RE = /([+-]?\d+(?:\.\d+)?)\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)/g;
+const RANGE_PAIR_RE = /(?<!\d)([+-]?\d+(?:\.\d+)?)\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)/g;
 const SIMPLE_NUMBER_RE = /[+-]?\d+(?:\.\d+)?/g;
 
 function normalizeLineEndings(input: string): string {
-  return input.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  return splitItemLines(input).join('\n').trim();
 }
 
 function parseDamageRange(line: string): [number, number] | undefined {
-  const match = line.match(/(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/);
+  const match = line.match(/(?<!\d)(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/);
   if (!match) return undefined;
   return [Number(match[1]), Number(match[2])];
 }
