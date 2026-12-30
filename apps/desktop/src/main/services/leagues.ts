@@ -79,11 +79,14 @@ export async function syncAndAutoDetectLeague(
     economy = await refreshAndCacheEconomy(ctx, nextSettings.league);
   }
 
+  // Read again: settings may have changed while the prices were downloading.
+  const latestSettings = settings.get();
   const payload: LeagueSyncPayload = {
     availableLeagues: leagues,
     leagueDetection: detected,
-    settings: nextSettings,
-    economy,
+    settings: latestSettings,
+    // Prices of a league the user has left meanwhile must not replace the new league's.
+    ...(latestSettings.league === nextSettings.league ? { economy } : {}),
   };
 
   sendToRenderer(ctx, 'event:leagueSync', payload);
