@@ -371,6 +371,27 @@ describe('pob:* IPC handlers + PobService', () => {
     expect(refunded.doc.treeSpecs[0].nodes).toEqual([100, 102]);
   });
 
+  it('answers an equip once it is saved, and reports a calculation that fails afterwards', async () => {
+    const { doc } = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'Equip' });
+    const text = POE2_SAMPLE_ITEMS[0].clipboardText;
+    let fail!: (err: Error) => void;
+    vi.mocked(fakeEngine.calculateBuild).mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    const equipped = await invokeIpc<PobBuildMutationResult>('pob:equipItem', {
+      buildId: doc.id, slot: 'Weapon 1', rawOrPobItemText: text,
+    });
+    expect(equipped).toMatchObject({ summaryPending: true, doc: { items: [expect.anything()] } });
+    expect(t.ctx.services.pob.getBuild(doc.id)?.doc.items).toHaveLength(1);
+
+    await vi.waitFor(() => expect(fakeEngine.calculateBuild).toHaveBeenCalledTimes(2));
+    fail(new Error('Lua error'));
+    // The stored summary is from before the equip, so it is not sent as the result.
+    await vi.waitFor(() =>
+      expect(onActiveBuildChanged).toHaveBeenLastCalledWith(
+        expect.objectContaining({ calculationError: 'Lua error', summary: null }),
+      ),
+    );
+  });
+
   it('validates tree and delta payloads and coalesces hover node deltas', async () => {
     const created = await invokeIpc<PobBuildMutationResult>('pob:createBuild', { name: 'Validate' });
     await expect(

@@ -211,6 +211,96 @@ it('keeps the newest build edit when an older save answers late', async () => {
   expect(store.getState().pobActiveSummary?.totalDps).toBe(2);
 });
 
+it('keeps an equipped item when the build is edited before the equip answers', async () => {
+  const equipped = deferred();
+  // Main's saved build. Equips and tree edits change it there; a save replaces it.
+  let saved = build;
+  const pobSaveBuild = vi.fn(async (doc: typeof build) => {
+    saved = doc;
+    return { doc, summary: null, builds: [] };
+  });
+  vi.stubGlobal('window', {
+    poetoolkit: {
+      pobSaveBuild,
+      pobEquipItem: async () => {
+        saved = { ...saved, items: [{ id: 1 } as never] };
+        const doc = saved;
+        await equipped.promise;
+        return { doc, summary: summary(1), builds: [], summaryPending: true };
+      },
+      pobUpdatePassives: async () => {
+        saved = { ...saved, level: 60 };
+        return { doc: saved, summary: null, builds: [], summaryPending: true };
+      },
+    },
+  });
+  store.setState({ pobActiveBuild: build, pobActiveSummary: null });
+  const { pobEquipItem, pobUpdatePassives, pobSaveBuild: save } = store.getState();
+  const equip = pobEquipItem({ buildId: 'a', slot: 'Weapon 1', rawOrPobItemText: 'x' });
+  // The answer to a tree edit made meanwhile is newer, so the equip answer alone is not shown.
+  const level = pobUpdatePassives({ buildId: 'a', level: 60 });
+  const notes = save((doc) => ({ ...doc, notes: 'boss' }));
+  const name = save((doc) => ({ ...doc, name: `${doc.name}!` }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(pobSaveBuild).not.toHaveBeenCalled();
+  equipped.resolve(null);
+  expect(await equip).toBe(true);
+  await Promise.all([level, notes, name]);
+  for (const doc of [saved, store.getState().pobActiveBuild!]) {
+    expect(doc).toMatchObject({ items: [{ id: 1 }], level: 60, notes: 'boss', name: 'A!' });
+  }
+});
+
+it('saves a waiting edit to its own build when another one is shown meanwhile', async () => {
+  const equipped = deferred();
+  const withItem = { ...build, items: [{ id: 1 } as never] };
+  const pobSaveBuild = vi.fn(async (doc: unknown) => ({ doc, summary: null, builds: [] }));
+  vi.stubGlobal('window', {
+    poetoolkit: { pobSaveBuild, pobEquipClipboardItem: () => equipped.promise, pobGetBuild: async () => ({ doc: withItem }) },
+  });
+  store.setState({ pobActiveBuild: build });
+  const equip = store.getState().pobEquipClipboardItem();
+  const save = store.getState().pobSaveBuild((doc) => ({ ...doc, notes: 'boss' }));
+  store.setState({ pobActiveBuild: { ...build, id: 'b' } });
+  equipped.resolve({ doc: withItem, summary: null, builds: [], summaryPending: true });
+  await Promise.all([equip, save]);
+  expect(pobSaveBuild.mock.calls[0][0]).toEqual({ ...withItem, notes: 'boss' });
+  expect(store.getState().pobActiveBuild).toMatchObject({ id: 'b', notes: '' });
+});
+
+it('shows a failed background calculation', async () => {
+  const { emit } = bridge();
+  await store.getState().initialize();
+  emit('onPobActiveBuildChanged', { build, summary: null, builds: [], calculationError: 'No runtime' });
+  expect(store.getState().toast).toMatchObject({ message: expect.stringContaining('No runtime'), tone: 'warn' });
+});
+
+it.each([
+  ["Error invoking remote method 'pob:equipClipboardItem': Error: Clipboard is empty.", 'Clipboard is empty.'],
+  ["Error invoking remote method 'pob:equipClipboardItem': PobEngineError: Timed out.", 'Timed out.'],
+  ["Error invoking remote method 'pob:equipClipboardItem': ", 'Unable to equip clipboard item.'],
+  ['Clipboard is empty.', 'Clipboard is empty.'],
+])('shows the message of a failed call without the IPC wrapper: %s', async (thrown, shown) => {
+  vi.stubGlobal('window', {
+    poetoolkit: {
+      pobEquipClipboardItem: async () => { throw new Error(thrown); },
+      pobGetActiveBuild: async () => null,
+    },
+  });
+  await store.getState().pobEquipClipboardItem();
+  expect(store.getState().toast?.message).toBe(shown);
+});
+
+it('names the Price Check hotkey that is set when the clipboard has no item', async () => {
+  vi.stubGlobal('window', { poetoolkit: { captureClipboardItem: async () => ({ item: null }) } });
+  const { settings, captureClipboardItem } = store.getState();
+  for (const [priceCheck, shown] of [['Alt+Q', 'press Alt+Q.'], ['', 'press the Price Check hotkey.']]) {
+    store.setState({ settings: { ...settings, hotkeys: { ...settings.hotkeys, priceCheck } } });
+    await captureClipboardItem();
+    expect(store.getState().toast?.message).toContain(shown);
+  }
+});
+
 it('ignores a save response for a build that is no longer shown', async () => {
   const saved = deferred();
   vi.stubGlobal('window', { poetoolkit: { pobSaveBuild: () => saved.promise } });
