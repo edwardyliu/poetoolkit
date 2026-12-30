@@ -239,6 +239,45 @@ it.each([
   expect(store.getState().pobTreeGraph?.version).toBe('1_0');
 });
 
+it('plans a migration on the tree of the To Stage, not on that of the stage on screen', async () => {
+  const [early] = versioned('a', '0_4').treeSpecs;
+  const [late] = versioned('a', '1_0', [1, 2]).treeSpecs;
+  // Node 2 exists only in the newer tree, as a notable, which the plan names.
+  const [first, second] = (graph as unknown as { nodes: object[] }).nodes;
+  api.pobGetTreeGraph.mockImplementation(async (version) => ({
+    ...(treeOf(version) as object),
+    nodes: version === '0_4' ? [{ ...first, neighbors: [] }] : [first, { ...second, kind: 'notable', neighbors: [1] }],
+  }));
+  store.setState({ pobActiveBuild: { ...blank, treeSpecs: [early, late] } });
+  const view = mount(<PobPanel />);
+  view.click('Migrate Guide');
+  await view.settle();
+  view.click('Earlier Stage (2)');
+  const [, to] = view.all().filter((n) => n.type === 'select' && n.props.value !== undefined).slice(-2);
+  (to.props.onChange as (e: unknown) => void)({ target: { value: '1' } });
+  await view.settle();
+  expect(askedTrees()).toEqual(['0_4', '1_0']);
+  expect(store.getState().pobTreeGraph?.version).toBe('0_4');
+  expect(view.text()).toContain('Node 2');
+  // The HUD follows the early stage, whose tree lacks the node.
+  expect(view.get('Queue 1 Nodes to HUD').props.disabled).toBe(true);
+});
+
+it('shows why the tree of the To Stage could not be loaded', async () => {
+  const [early] = versioned('a', '0_4').treeSpecs;
+  const [late] = versioned('a', '1_0', [1, 2]).treeSpecs;
+  store.setState({ pobActiveBuild: { ...blank, treeSpecs: [early, late] }, pobTreeGraph: treeOf('0_4') });
+  api.pobGetTreeGraph.mockRejectedValue(new Error('No runtime installed.'));
+  const view = mount(<Guide />);
+  view.click('Earlier Stage (2)');
+  const [, to] = view.all().filter((n) => n.type === 'select');
+  (to.props.onChange as (e: unknown) => void)({ target: { value: '1' } });
+  await view.settle();
+  await view.settle();
+  expect(askedTrees()).toEqual(['1_0']);
+  expect(view.text()).toContain('No runtime installed.');
+});
+
 it('does not reload the tree in turns when the overlay diff shows a stage of another version', async () => {
   const [early] = versioned('a', '0_4').treeSpecs;
   const [late] = versioned('a', '1_0', [1, 2]).treeSpecs;

@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { PobTreeGraph, PobTreeSpec } from '@poetoolkit/core';
 import { pobTreeGraphFor, wantedPobTreeVersion } from '../../store/pob-state.js';
 import { useToolkitStore } from '../../store/useToolkitStore.js';
+import { errorMessage } from '../../lib/utils.js';
 
 /**
  * Passive tree graph for the stage a view shows. While `enabled`, it loads the version the store
@@ -27,4 +28,47 @@ export function usePobTreeGraph(
   }, [needsLoad, pobLoadTreeGraph, wanted]);
 
   return { graph: pobTreeGraphFor(state, spec?.treeVersion ?? ''), error };
+}
+
+/**
+ * Passive tree graph of one version, for a view that compares stages. The version can differ from
+ * that of the stage on screen, so such a graph stays out of the store.
+ *
+ * @param treeVersion - Tree version to load, `''` for the runtime's latest tree.
+ * @returns The graph (`null` until it is loaded), whether it is loading, and the error of a failed load.
+ */
+export function usePobTreeGraphOfVersion(treeVersion: string): {
+  graph: PobTreeGraph | null;
+  loading: boolean;
+  error: string | null;
+} {
+  const state = useToolkitStore();
+  const [own, setOwn] = useState<{ key: string; graph: PobTreeGraph | null; error: string | null } | null>(null);
+  const shared = pobTreeGraphFor(state, treeVersion);
+  // The panel already loads the version of the stage on screen.
+  const isShared = treeVersion === wantedPobTreeVersion(state);
+  const key = `${state.pobRuntimeStatus.activeVersion}:${treeVersion}`;
+  const needsLoad = !shared && !isShared && own?.key !== key;
+
+  useEffect(() => {
+    if (!needsLoad) return;
+    let cancelled = false;
+    void window.poetoolkit.pobGetTreeGraph(treeVersion || undefined).then(
+      (graph) => {
+        if (!cancelled) setOwn({ key, graph, error: null });
+      },
+      (err: unknown) => {
+        if (!cancelled) {
+          setOwn({ key, graph: null, error: errorMessage(err, 'Unable to load PoE 2 passive tree data.') });
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [key, needsLoad, treeVersion]);
+
+  if (shared || isShared) return { graph: shared, loading: !shared && state.pobTreeLoading, error: null };
+  const loaded = own?.key === key ? own : null;
+  return { graph: loaded?.graph ?? null, loading: !loaded, error: loaded?.error ?? null };
 }
