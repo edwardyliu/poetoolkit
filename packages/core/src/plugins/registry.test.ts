@@ -186,6 +186,29 @@ describe('PluginRegistry & Built-In Plugins', () => {
     await registry.disposeAll();
     expect(events).toContain('base:dispose');
 
+    // A failing onDisable does not skip onDispose or leave the plugin enabled
+    let enabledInDispose: boolean | undefined;
+    const failing = new PluginRegistry().register({
+      ...childPlugin,
+      manifest: { ...childPlugin.manifest, dependencies: [] },
+      onDisable: () => {
+        throw new Error('cannot stop');
+      },
+      onDispose: (ctx) => {
+        enabledInDispose = ctx.isPluginEnabled('child-plugin');
+        throw new Error('cannot dispose');
+      },
+    });
+    await failing.initializeAll();
+    await failing.disposeAll();
+    expect(enabledInDispose).toBe(false);
+    expect(failing.getSnapshot('child-plugin')).toMatchObject({
+      status: 'disabled',
+      enabled: false,
+      lastErrorCode: 'HOOK_FAILED',
+      lastError: 'cannot stop',
+    });
+
     // Disabling a plugin also stops indirect dependents, deepest first
     const order: string[] = [];
     const chain = new PluginRegistry();

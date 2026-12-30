@@ -103,7 +103,7 @@ The hooks are all optional and may be `async`:
 | :--- | :--- | :--- |
 | `onInit(ctx)` | Once at startup, in dependency order | Plugin goes to `error`, is not enabled |
 | `onEnable(ctx)` | Each time the plugin becomes enabled | Plugin stays disabled with status `error` |
-| `onDisable(ctx)` | Each time it is disabled, including cascades and shutdown | Plugin is disabled with status `error` |
+| `onDisable(ctx)` | Each time it is disabled, including cascades and shutdown | Plugin is disabled with status `error` (`disabled` at shutdown, where `onDispose` still runs) |
 | `onConfigChange(next, prev, ctx)` | After a validated config update or reset | New config is kept; `HOOK_FAILED` recorded |
 | `onDispose(ctx)` | Once at shutdown, after `onDisable` | Logged only |
 
