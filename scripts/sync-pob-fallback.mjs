@@ -268,14 +268,9 @@ function githubHeaders(extra = {}) {
   };
 }
 
+/** The limit covers reading the body too, not only the response headers. */
 async function fetchWithTimeout(url, init, timeoutMs) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
+  return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 }
 
 /** Downloads an upstream release (or the latest when `tag` is null) and packs the runtime file set. */
@@ -313,7 +308,7 @@ async function buildSnapshot(tag, isAllowedPobRuntimePath, existingLock = null) 
       redirect: 'follow',
       headers: githubHeaders(),
     },
-    120_000,
+    600_000,
   );
   if (!zipRes.ok) {
     throw new Error(`Zipball download failed HTTP ${zipRes.status}`);

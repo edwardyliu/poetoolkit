@@ -24,6 +24,8 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const RELEASE_DIR = path.join(ROOT_DIR, 'release');
 const RELEASE_TOOLS_DIR = path.join(ROOT_DIR, 'scripts', 'release-tools');
+// Relative, because runStep uses a shell on Windows and the repository path may contain spaces.
+const BUILDER_CONFIG = 'scripts/release-tools/node_modules/electron-builder.generated.json';
 
 const ARTIFACT_EXTENSIONS = ['.exe', '.appimage', '.dmg', '.zip', '.tar.gz'];
 
@@ -83,6 +85,18 @@ function sha256File(filePath) {
   return hash.digest('hex').toLowerCase();
 }
 
+/**
+ * Extends electron-builder.yml with the Electron checksums from the locked npm package. Without them the
+ * packaged runtime is only compared with a checksum file from the same download.
+ */
+function writeBuilderConfig() {
+  const checksums = JSON.parse(
+    fs.readFileSync(path.join(ROOT_DIR, 'node_modules', 'electron', 'checksums.json'), 'utf8'),
+  );
+  const config = { extends: path.join(ROOT_DIR, 'electron-builder.yml'), electronDownload: { checksums } };
+  fs.writeFileSync(path.join(ROOT_DIR, BUILDER_CONFIG), JSON.stringify(config), 'utf8');
+}
+
 function generateChecksums() {
   if (!fs.existsSync(RELEASE_DIR)) return [];
   const entries = fs.readdirSync(RELEASE_DIR);
@@ -118,14 +132,13 @@ function main() {
 
   const builderArgs = [path.join('scripts', 'release-tools', 'node_modules', 'electron-builder', 'cli.js')];
   if (target === 'win') {
-    builderArgs.push('--win', ...(opts.portableOnly ? ['portable'] : ['nsis', 'portable']));
-  } else if (target === 'linux') {
-    builderArgs.push('--linux', 'AppImage', 'tar.gz');
-  } else if (target === 'mac') {
-    builderArgs.push('--mac', 'dmg', 'zip');
+    builderArgs.push('--win', ...(opts.portableOnly ? ['portable:x64'] : []));
+  } else {
+    builderArgs.push(`--${target}`);
   }
+  // Naming targets here would drop the arch lists in electron-builder.yml and build for this machine only.
   // Never publish from here: release.yml verifies every platform's files before it creates the release.
-  builderArgs.push('--config', 'electron-builder.yml', '--publish', 'never');
+  builderArgs.push('--config', BUILDER_CONFIG, '--publish', 'never');
 
   console.log(`PoEToolkit Release Builder`);
   console.log(`  Target OS : ${target}`);
@@ -166,6 +179,7 @@ function main() {
   // None of them needs an install script.
   runStep('Installing locked packaging tools', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], RELEASE_TOOLS_DIR);
 
+  writeBuilderConfig();
   runStep(`Packaging standalone ${target} executable(s)`, 'node', builderArgs);
 
   const checksums = generateChecksums();

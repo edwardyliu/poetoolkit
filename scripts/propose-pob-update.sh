@@ -3,7 +3,7 @@
 # Used by .github/workflows/pob-upstream-sync.yml.
 #
 # Usage: propose-pob-update.sh <folder with resources/pob-fallback.lock.json and the report files>
-# Environment: BASE_BRANCH, REPORT_OUTCOME, GH_TOKEN
+# Environment: BASE_BRANCH, REPORT_OUTCOME, GH_TOKEN, MANUAL_RUN (true proposes a closed update again)
 set -euo pipefail
 
 INPUT=$1
@@ -29,8 +29,23 @@ if [ -n "$REMOTE_SHA" ]; then
   PEOPLE=$(git log --format=%ae "origin/$BASE_BRANCH..$REMOTE_SHA" | grep -vxF "$BOT_EMAIL" || true)
 fi
 
+# `--head` also matches the same branch name in a fork, so forks are left out.
+newest_pr() {
+  gh pr list --head "$BRANCH" --state all --json number,state,isCrossRepository \
+    --jq "[.[] | select(.state == \"$1\" and (.isCrossRepository | not))][0].number // empty"
+}
 PR_EXISTS=false
-[ "$(gh pr list --head "$BRANCH" --state open --json number --jq length)" = "0" ] || PR_EXISTS=true
+[ -z "$(newest_pr OPEN)" ] || PR_EXISTS=true
+
+# A maintainer who closed this exact update does not want it again tomorrow.
+CLOSED_PR=$(newest_pr CLOSED)
+if [ "$PR_EXISTS" = "false" ] && [ -n "$CLOSED_PR" ] && [ "${MANUAL_RUN:-false}" != "true" ]; then
+  git fetch --quiet origin "refs/pull/$CLOSED_PR/head"
+  if git show "FETCH_HEAD:$LOCK" | cmp -s - "$INPUT/$LOCK"; then
+    echo "Pull request $CLOSED_PR with this update was closed; run the workflow by hand to propose it again."
+    exit 0
+  fi
+fi
 
 # The report describes the base branch, so it is out of date once someone has pushed a fix.
 if [ -n "$PEOPLE" ] && [ "$PR_EXISTS" = "true" ]; then

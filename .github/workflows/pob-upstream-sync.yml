@@ -113,4 +113,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPORT_OUTCOME: ${{ needs.sync.outputs.report }}
           BASE_BRANCH: ${{ github.event.repository.default_branch }}
+          MANUAL_RUN: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/propose-pob-update.sh pob-sync
