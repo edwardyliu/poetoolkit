@@ -80,6 +80,8 @@ Note: ~price 2 divine`;
         ...sections,
       ].join('\n--------\n');
     const mods = 'Grants Onslaught during effect';
+    const flask = `Rarity: Unique\nFlask\n--------\nRecovers 920 Life Instantly\n--------\n${mods}`;
+    expect(normalizeClipboardItemForPob(flask)).toBe(flask);
     const flavour = 'The first blow fells the giant.';
     const usage = 'Used automatically when you are affected by a Slow. Can only hold charges while in belt.';
     for (const rest of [[], [usage]]) {

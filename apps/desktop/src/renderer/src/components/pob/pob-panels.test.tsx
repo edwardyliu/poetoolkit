@@ -263,6 +263,35 @@ it('plans a migration on the tree of the To Stage, not on that of the stage on s
   expect(view.get('Queue 1 Nodes to HUD').props.disabled).toBe(true);
 });
 
+it('reloads the tree of the To Stage after a reinstall, and after a failed load', async () => {
+  const [early] = versioned('a', '0_4').treeSpecs;
+  const [late] = versioned('a', '1_0', [1, 2]).treeSpecs;
+  store.setState({ pobActiveBuild: { ...blank, treeSpecs: [early, late] }, pobTreeGraph: treeOf('0_4') });
+  api.pobGetTreeGraph.mockRejectedValueOnce(new Error('Timed out.')).mockImplementation(async (v) => treeOf(v));
+  const view = mount(<Guide />);
+  view.click('Earlier Stage (2)');
+  const showToStage = async (index: string) => {
+    const to = view.all().filter((n) => n.type === 'select')[1];
+    (to.props.onChange as (e: unknown) => void)({ target: { value: index } });
+    await view.settle();
+    await view.settle();
+  };
+  await showToStage('1');
+  expect(view.text()).toContain('Timed out.');
+  await showToStage('0');
+  await showToStage('1');
+  expect(view.text()).not.toContain('Timed out.');
+  expect(askedTrees()).toEqual(['1_0', '1_0']);
+
+  // The same release from another repository keeps the version.
+  for (const updateStatus of ['verifying-smoke', 'ready'] as const) {
+    store.setState({ pobRuntimeStatus: { ...store.getState().pobRuntimeStatus, updateStatus } });
+    await view.settle();
+  }
+  await view.settle();
+  expect(askedTrees()).toEqual(['1_0', '1_0', '1_0']);
+});
+
 it('shows why the tree of the To Stage could not be loaded', async () => {
   const [early] = versioned('a', '0_4').treeSpecs;
   const [late] = versioned('a', '1_0', [1, 2]).treeSpecs;

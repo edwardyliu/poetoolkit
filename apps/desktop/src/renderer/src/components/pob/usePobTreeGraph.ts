@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PobTreeGraph, PobTreeSpec } from '@poetoolkit/core';
 import { pobTreeGraphFor, wantedPobTreeVersion } from '../../store/pob-state.js';
 import { useToolkitStore } from '../../store/useToolkitStore.js';
@@ -32,7 +32,8 @@ export function usePobTreeGraph(
 
 /**
  * Passive tree graph of one version, for a view that compares stages. The version can differ from
- * that of the stage on screen, so such a graph stays out of the store.
+ * that of the stage on screen, so such a graph stays out of the store. A failed load is tried again
+ * when another version was shown in between, or when the runtime changes.
  *
  * @param treeVersion - Tree version to load, `''` for the runtime's latest tree.
  * @returns The graph (`null` until it is loaded), whether it is loading, and the error of a failed load.
@@ -47,7 +48,16 @@ export function usePobTreeGraphOfVersion(treeVersion: string): {
   const shared = pobTreeGraphFor(state, treeVersion);
   // The panel already loads the version of the stage on screen.
   const isShared = treeVersion === wantedPobTreeVersion(state);
-  const key = `${state.pobRuntimeStatus.activeVersion}:${treeVersion}`;
+  // An install can replace the runtime without changing its version, so installs are counted too.
+  const { activeVersion, updateStatus } = state.pobRuntimeStatus;
+  const [installs, setInstalls] = useState(0);
+  const lastStatus = useRef(updateStatus);
+  useEffect(() => {
+    if (updateStatus === 'ready' && lastStatus.current !== 'ready') setInstalls((n) => n + 1);
+    lastStatus.current = updateStatus;
+  }, [updateStatus]);
+  useEffect(() => () => setOwn((last) => (last?.error ? null : last)), [treeVersion]);
+  const key = `${activeVersion}:${installs}:${treeVersion}`;
   const needsLoad = !shared && !isShared && own?.key !== key;
 
   useEffect(() => {

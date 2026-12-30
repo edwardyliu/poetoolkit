@@ -656,7 +656,7 @@ export function parsePobItemDetails(
 
 /** Property lines of a flask or charm, such as `Lasts 3 Seconds`. */
 const FLASK_PROPERTY_RE =
-  /^(?:Recovers .+ over .+ Seconds?|Lasts .+ Seconds?|Consumes .+ Charges on use|Currently has .+ Charges?)$/i;
+  /^(?:Recovers .+ (?:over .+ Seconds?|Instantly)|Lasts .+ Seconds?|Consumes .+ Charges on use|Currently has .+ Charges?)$/i;
 
 /**
  * Removes the flavour text of a Unique copied from the game. Path of Building text and text that was
