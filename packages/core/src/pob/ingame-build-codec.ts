@@ -11,7 +11,7 @@
  * @module
  */
 import { z } from 'zod';
-import { splitItemLines } from '../item-parser/lines.js';
+import { CORRUPTED_LINE_RE, SANCTIFIED_LINE_RE, splitItemLines } from '../item-parser/lines.js';
 import {
   PobBuildDocumentSchema,
   type PobAttributeChoice,
@@ -428,7 +428,11 @@ function cleanPobModLine(line: string): { text: string; isImplicitOrEnchant: boo
 
   if (!trimmed) return null;
   const lower = trimmed.toLowerCase();
-  if (ITEM_METADATA_PREFIXES.some((prefix) => lower === prefix || lower.startsWith(prefix))) {
+  if (
+    CORRUPTED_LINE_RE.test(trimmed) ||
+    SANCTIFIED_LINE_RE.test(trimmed) ||
+    ITEM_METADATA_PREFIXES.some((prefix) => lower === prefix || lower.startsWith(prefix))
+  ) {
     return null;
   }
   return { text: trimmed, isImplicitOrEnchant };
@@ -1107,6 +1111,9 @@ function synthesizeItemFromInGameSlot(
   };
 }
 
+/** Class of an imported build that names none, with its ID in the upstream passive tree. */
+const DEFAULT_CLASS = { id: 2, name: 'Ranger' };
+
 /**
  * Imports a Path of Exile 2 native `.build` JSON string into a validated {@link PobBuildDocument},
  * enforcing strict byte size and Zod schema limits and emitting non-fatal warnings for any
@@ -1211,12 +1218,27 @@ export function importInGameBuildJsonToPob(
   // If ascendancy was omitted, infer base class from any allocated class-start or ascendancy node
   if (!resolvedClass && treeGraph && resolvedPassives.length > 0) {
     const allocatedIds = new Set(resolvedPassives.map((p) => p.nodeId));
-    resolvedClass = treeGraph.classes.find((c) => allocatedIds.has(c.startNodeId));
+    const candidates = treeGraph.classes.filter((c) => allocatedIds.has(c.startNodeId));
+    resolvedClass = candidates[0];
+    if (candidates.length > 1) {
+      // Classes can share a start node. First in the list, because the app shows only one warning.
+      warnings.unshift(
+        `This .build file does not say whether its class is ${candidates.map((c) => c.name).join(' or ')}. It was imported as ${candidates[0].name}, so check the class.`,
+      );
+    }
   }
 
-  const className = resolvedClass?.name ?? 'Ranger';
+  let shownClass: Pick<PobTreeClassInfo, 'id' | 'name'> | undefined = resolvedClass;
+  if (!shownClass) {
+    shownClass =
+      treeGraph?.classes.find((c) => c.name === DEFAULT_CLASS.name) ?? treeGraph?.classes[0] ?? DEFAULT_CLASS;
+    warnings.unshift(
+      `The class of this .build file could not be determined. It was imported as ${shownClass.name}, so check the class.`,
+    );
+  }
+  const className = shownClass.name;
   const ascendancyName = resolvedAsc?.name ?? 'None';
-  const classId = resolvedClass?.id ?? 0;
+  const classId = shownClass.id;
   const ascendClassId = resolvedAsc?.id ?? 0;
 
   const buildSpecFromEntries = (title: string, entries: ResolvedPassiveEntry[]): PobTreeSpec => {
