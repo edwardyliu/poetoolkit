@@ -132,3 +132,15 @@ it('forwards whispers without logging the sender or private message', async () =
   expect(t.sent()).toContainEqual(['event:gameLog', event]);
   expect(JSON.stringify(vi.mocked(t.ctx.log).mock.calls)).not.toMatch(/PrivatePlayer|PrivateText/);
 });
+
+it('forwards Client.txt status events without logging the path', async () => {
+  await setup();
+  const path = 'C:\\Users\\Jane Doe\\Client.txt';
+  const events: GameLogEvent[] = [
+    { type: 'log-attached', path },
+    { type: 'log-error', message: `Client.txt not found at: ${path}` },
+  ];
+  for (const event of events) t.emitGameLog(event);
+  expect(t.sent()).toEqual(events.map((event) => ['event:gameLog', event]));
+  expect(JSON.stringify(vi.mocked(t.ctx.log).mock.calls)).not.toContain('Jane Doe');
+});

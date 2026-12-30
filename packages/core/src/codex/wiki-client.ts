@@ -14,6 +14,7 @@ import {
   buildPoe2WikiUrl,
   buildTrade2BrowserUrl,
 } from '../market/urls.js';
+import { setExpiring } from '../ttl-map.js';
 
 /** One poe2wiki.net search result, with companion lookup links. */
 export interface WikiSearchHit {
@@ -138,7 +139,7 @@ export class Poe2WikiClient {
           maxrollSearchUrl: buildMaxrollGuideSearchUrl(row.title),
         }));
 
-      this.searchCache.set(cacheKey, { expiresAt: now + 5 * 60_000, hits });
+      setExpiring(this.searchCache, cacheKey, { expiresAt: now + 5 * 60_000, hits });
       return hits;
     } catch {
       return [];
@@ -192,7 +193,7 @@ export class Poe2WikiClient {
         mobalyticsSearchUrl: buildMobalyticsGuideSearchUrl(page.title),
       };
 
-      this.summaryCache.set(cacheKey, { expiresAt: now + 10 * 60_000, summary });
+      setExpiring(this.summaryCache, cacheKey, { expiresAt: now + 10 * 60_000, summary });
       return summary;
     } catch {
       return null;

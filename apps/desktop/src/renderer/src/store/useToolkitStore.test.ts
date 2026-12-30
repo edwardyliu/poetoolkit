@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createBlankPobBuild, createDefaultPluginRegistry } from '@poetoolkit/core';
+import { setRendererDebugLogging } from '../lib/debug-log.js';
 import { useToolkitStore as store } from './useToolkitStore.js';
 
 afterEach(() => {
@@ -277,4 +278,29 @@ it('shows the build chosen last when an earlier choice answers late', async () =
   await Promise.all(late.map(([, pending]) => pending));
   expect(store.getState().pobActiveBuild?.id).toBe('left');
   expect(store.getState().pobBuilds).toEqual([{ id: 'left' }]);
+});
+
+it('reloads the passive tree after an install that keeps the runtime version', async () => {
+  const { emit } = bridge();
+  await store.getState().initialize();
+  const status = { ...store.getState().pobRuntimeStatus, activeVersion: '0.26.0' };
+  const pobTreeGraph = { runtimeVersion: '0.26.0' } as never;
+  store.setState({ pobTreeGraph });
+  emit('onPobRuntimeStatus', { ...status, updateStatus: 'verifying-smoke' });
+  expect(store.getState().pobTreeGraph).toBe(pobTreeGraph);
+  emit('onPobRuntimeStatus', { ...status, updateStatus: 'ready' });
+  expect(store.getState().pobTreeGraph).toBeNull();
+  store.setState({ pobTreeGraph });
+  emit('onPobRuntimeStatus', { ...status, updateStatus: 'ready' });
+  expect(store.getState().pobTreeGraph).toBe(pobTreeGraph);
+});
+
+it('logs that a toast was shown without its text, which can name the account', () => {
+  const logDebugAction = vi.fn();
+  vi.stubGlobal('window', { poetoolkit: { logDebugAction } });
+  setRendererDebugLogging(true);
+  store.getState().showToast('Detected account: Jane#1234', 'warn');
+  setRendererDebugLogging(false);
+  expect(store.getState().toast?.message).toBe('Detected account: Jane#1234');
+  expect(logDebugAction).toHaveBeenCalledExactlyOnceWith('UI', 'toast', { tone: 'warn' }, 'warn');
 });

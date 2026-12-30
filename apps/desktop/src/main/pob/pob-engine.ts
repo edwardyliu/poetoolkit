@@ -35,7 +35,11 @@ type PobWorkerPayload = PobWorkerRequest extends infer R
 export const RAINSI_LUA_524_WASM_SHA256 =
   '8f2b0f33629721e3e3b0ded04b9a0537be23f3e6b7a34135326bf297c551b92d';
 
-/** V8 heap limits applied to every PoB worker so a runaway calculation cannot exhaust Main. */
+/**
+ * V8 heap limits applied to every PoB worker. They cover only its JavaScript heap: Lua's memory is
+ * WebAssembly memory, which V8 does not count here, so only the request timeouts stop a calculation
+ * that keeps allocating.
+ */
 const POB_WORKER_RESOURCE_LIMITS: ResourceLimits = {
   maxOldGenerationSizeMb: 768,
   maxYoungGenerationSizeMb: 64,

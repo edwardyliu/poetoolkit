@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { open, lstat } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { dialog, type IpcMainInvokeEvent } from 'electron';
 import {
   applySession, sessionActions, type SessionAction, AddonCommandSchema, COMMUNITY_PLUGIN, InstallationSchema, ROUTE_LIMIT,
   compareVersions, decodeRoute, changeRoutes, routeCards, type AddonView, type Installation,
 } from '@poetoolkit/core';
 import type { MainContext } from '../context.js';
+import { isRendererUrl } from '../window.js';
 import { createHandleIpc } from './handle-ipc.js';
 
 import navigatorRoute from '../../../../../examples/routes/navigator.json';
@@ -67,10 +67,7 @@ function trusted(ctx: MainContext, event: IpcMainInvokeEvent) {
   const win = ctx.getMainWindow();
   if (!win || win.isDestroyed() || event.sender !== win.webContents ||
     !event.senderFrame || event.senderFrame !== win.webContents.mainFrame) return false;
-  const url = new URL(event.senderFrame.url);
-  const dev = process.env.ELECTRON_RENDERER_URL;
-  return dev ? url.origin === new URL(dev).origin :
-    url.href === pathToFileURL(path.join(__dirname, '../renderer/index.html')).href;
+  return isRendererUrl(event.senderFrame.url, path.join(__dirname, '../renderer/index.html'));
 }
 
 /** Bind local route operations to the trusted window. All writes finish synchronously. */

@@ -175,6 +175,9 @@ export class PoeNinjaEconomyService {
     source: 'fallback',
   };
 
+  /** Lower-case league asked for last; a slower download for another league is dropped. */
+  private requestedLeague = '';
+
   /** @param fetcher - HTTP client used for poe.ninja requests. */
   constructor(private readonly fetcher: FetchLike) {
     this.seedFallback();
@@ -209,11 +212,15 @@ export class PoeNinjaEconomyService {
    * place; for any other league they are replaced by the bundled reference prices
    * (`source: 'fallback'`).
    *
+   * If another league is requested or hydrated before the download ends, its result is dropped.
+   *
    * @param league - Trade league name (blank means `Standard`).
-   * @returns The new snapshot.
+   * @returns The new snapshot, or the current one, possibly of another league, when the result was
+   *   dropped.
    */
   async refresh(league: string): Promise<EconomySnapshot> {
     const cleanLeague = league.trim() || 'Standard';
+    this.requestedLeague = cleanLeague.toLowerCase();
     const nextMap = new Map<string, EconomyPriceEntry>();
     let fetchedAny = false;
     let divineToExalted: number | undefined;
@@ -353,6 +360,8 @@ export class PoeNinjaEconomyService {
       }
     }
 
+    if (this.requestedLeague !== cleanLeague.toLowerCase()) return this.snapshot;
+
     const sameLeague =
       this.snapshot.source === 'poe.ninja' &&
       this.snapshot.league.toLowerCase() === cleanLeague.toLowerCase();
@@ -417,6 +426,7 @@ export class PoeNinjaEconomyService {
     if (!cached?.snapshot || !Array.isArray(cached.entries) || cached.entries.length === 0) {
       return false;
     }
+    this.requestedLeague = (cached.snapshot.league ?? '').toLowerCase();
     this.setEntries(cached.entries.filter((entry) => entry?.name));
     this.snapshot = {
       ...cached.snapshot,

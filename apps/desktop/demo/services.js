@@ -42,6 +42,12 @@ export function inventory(data, save, choose) {
   };
 }
 
+export function leagueSync({ availableLeagues, settings, economy }) {
+  return { availableLeagues, settings, economy, leagueDetection: { league: settings.league, source: 'none', detail: 'Demo' } };
+}
+
+export const demoAccount = { accountName: 'Demo', source: 'none', detail: 'Demo' };
+
 export function summary(doc) {
   if (!doc) return null;
   const life = 50 + doc.level * 12;

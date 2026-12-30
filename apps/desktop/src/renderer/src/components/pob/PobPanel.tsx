@@ -1,5 +1,5 @@
 import { desktopOnly } from '../../desktopOnly.js';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookmarkPlus,
@@ -136,16 +136,11 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
   // Snapshots subtab state
   const [snapshots, setSnapshots] = useState<PobBuildSnapshotRecord[]>([]);
   const [snapshotLabel, setSnapshotLabel] = useState('');
-  const [notesDraft, setNotesDraft] = useState('');
 
   // A delete confirmation belongs to the build and tab it was opened on.
   useEffect(() => {
     setConfirmDeleteId(null);
   }, [pobActiveBuild?.id, subTab]);
-
-  useEffect(() => {
-    setNotesDraft(pobActiveBuild?.notes ?? '');
-  }, [pobActiveBuild?.id, pobActiveBuild?.notes]);
 
   useEffect(() => {
     if ((subTab === 'tree' || subTab === 'migrate') && !pobTreeGraph && !pobTreeLoading && !pobTreeError) {
@@ -256,12 +251,19 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
   };
 
   // Edits start from the store's current document, so quick successive ones build on each other.
-  const saveBuildEdit = async (
-    edit: (doc: PobBuildDocument) => PobBuildDocument,
-    options = { recalculate: true },
-  ) => {
+  const saveBuildEdit = async (edit: (doc: PobBuildDocument) => PobBuildDocument) => {
     const doc = useToolkitStore.getState().pobActiveBuild;
-    return doc ? pobSaveBuild(edit(doc), options) : false;
+    return doc ? pobSaveBuild(edit(doc), { recalculate: true }) : false;
+  };
+
+  // Notes can be saved after another build became active, so they name the build they belong to.
+  const saveNotes = async (buildId: string, notes: string) => {
+    const active = useToolkitStore.getState().pobActiveBuild;
+    const doc =
+      active?.id === buildId
+        ? active
+        : (await window.poetoolkit.pobGetBuild(buildId).catch(() => null))?.doc;
+    if (doc && doc.notes !== notes) await pobSaveBuild({ ...doc, notes }, { recalculate: false });
   };
 
   const handleUnequipSlot = async (slot: string) => {
@@ -1707,18 +1709,10 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
                       className="rounded-lg border border-zinc-800 bg-obsidian-950 px-2 py-1 font-mono text-xs text-zinc-100"
                     />
                   </div>
-                  <textarea
-                    aria-label="Build notes"
-                    rows={8}
-                    value={notesDraft}
-                    onChange={(e) => setNotesDraft(e.target.value)}
-                    onBlur={() => {
-                      if (notesDraft !== pobActiveBuild.notes) {
-                        void saveBuildEdit((doc) => ({ ...doc, notes: notesDraft }), { recalculate: false });
-                      }
-                    }}
-                    placeholder="Leveling notes, gem swap reminders, crafting goals..."
-                    className="min-h-[140px] flex-1 rounded-lg border border-zinc-800 bg-obsidian-950 p-2 text-xs text-zinc-200 focus:border-amber-500/50 focus:outline-none"
+                  <BuildNotes
+                    key={pobActiveBuild.id}
+                    value={pobActiveBuild.notes}
+                    onSave={(notes) => void saveNotes(pobActiveBuild.id, notes)}
                   />
                 </div>
               </div>
@@ -1727,6 +1721,36 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Build notes, saved on blur and when the field goes away while the user is typing (React sends no
+ * blur then). Needs the build ID as `key`, so a draft never carries over to another build.
+ */
+function BuildNotes({ value, onSave }: { value: string; onSave: (notes: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const unsaved = useRef<string | null>(null);
+  const edit = (text: string | null) => {
+    unsaved.current = text;
+    setDraft(text);
+  };
+  const commit = () => {
+    const text = unsaved.current;
+    edit(null);
+    if (text !== null) onSave(text);
+  };
+  useEffect(() => commit, []);
+  return (
+    <textarea
+      aria-label="Build notes"
+      rows={8}
+      value={draft ?? value}
+      onChange={(e) => edit(e.target.value)}
+      onBlur={commit}
+      placeholder="Leveling notes, gem swap reminders, crafting goals..."
+      className="min-h-[140px] flex-1 rounded-lg border border-zinc-800 bg-obsidian-950 p-2 text-xs text-zinc-200 focus:border-amber-500/50 focus:outline-none"
+    />
   );
 }
 

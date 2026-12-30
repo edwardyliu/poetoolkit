@@ -53,3 +53,31 @@ it('zooms towards the cursor and keeps the wheel from scrolling the panel', () =
   view.unmount();
   expect(wheel.size).toBe(0);
 });
+
+it('edits the tree on a click, not when a press from elsewhere is released over a node', () => {
+  const node = { id: 2, name: 'Node', kind: 'normal', x: 0, y: 0, stats: [], neighbors: [] };
+  const canvas = {
+    getContext: () => null,
+    getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  };
+  const onEditTree = vi.fn();
+  const view = mount(
+    <PassiveTreeCanvas
+      graph={{ ...(graph as object), nodes: [node] } as never}
+      allocatedNodes={[]} plannedNodes={[]} rootNodeIds={[]} onEditTree={onEditTree}
+    />,
+    { canvas },
+  );
+  const fire = (handler: string) => {
+    const { props } = view.all().find((n) => n.type === 'canvas')!;
+    (props[handler] as (ev: unknown) => void)({ button: 0, clientX: 400, clientY: 250 });
+  };
+  fire('onMouseMove');
+  fire('onMouseUp');
+  expect(onEditTree).not.toHaveBeenCalled();
+  fire('onMouseDown');
+  fire('onMouseUp');
+  expect(onEditTree).toHaveBeenCalledExactlyOnceWith({ allocate: [2] });
+});
