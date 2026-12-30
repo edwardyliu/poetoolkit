@@ -82,4 +82,13 @@ describe('runZeroFrictionStartupAutomation', () => {
     runZeroFrictionStartupAutomation(t.ctx, fresh);
     expect(t.services.updater.checkForUpdates).not.toHaveBeenCalled();
   });
+
+  it('checks again on the next start when the update check failed', async () => {
+    vi.clearAllMocks();
+    await newContext();
+    t.services.updater.checkForUpdates.mockResolvedValue({ status: 'error' });
+    runZeroFrictionStartupAutomation(t.ctx, fresh);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(t.ctx.localDb.getCachedApi('updater:lastCheck')).toBeNull();
+  });
 });

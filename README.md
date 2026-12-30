@@ -87,8 +87,8 @@ See the step-by-step **[Plugin development guide](https://edwardyliu.github.io/p
 
 1. Download the latest release from **[GitHub Releases](https://github.com/edwardyliu/poetoolkit/releases)**:
    - **Installer**: `PoEToolkit-Setup-1.0.0-x64.exe` (NSIS installer with shortcuts & built-in GitHub Auto-Updater)
-   - **Portable**: `PoEToolkit-Portable-1.0.0-x64.exe` (zero-install single executable)
-2. Verify integrity against `SHA256SUMS.txt` if desired.
+   - **Portable**: `PoEToolkit-Portable-1.0.0-x64.exe` (zero-install single executable; download new versions yourself)
+2. Verify integrity against `SHA256SUMS.txt` if desired. The app is not signed by a verified publisher, so Windows SmartScreen may warn you the first time.
 3. Run Path of Exile 2 in **Windowed Fullscreen** mode and launch PoEToolkit.
 4. Press `Shift+F10` anytime to toggle plugins, configure hotkeys, adjust overlay anchors, or customize individual plugin settings.
 

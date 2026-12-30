@@ -268,14 +268,9 @@ function githubHeaders(extra = {}) {
   };
 }
 
+/** The limit covers reading the body too, not only the response headers. */
 async function fetchWithTimeout(url, init, timeoutMs) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
+  return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 }
 
 /** Downloads an upstream release (or the latest when `tag` is null) and packs the runtime file set. */
@@ -313,7 +308,7 @@ async function buildSnapshot(tag, isAllowedPobRuntimePath, existingLock = null) 
       redirect: 'follow',
       headers: githubHeaders(),
     },
-    120_000,
+    600_000,
   );
   if (!zipRes.ok) {
     throw new Error(`Zipball download failed HTTP ${zipRes.status}`);
@@ -369,10 +364,11 @@ async function buildSnapshot(tag, isAllowedPobRuntimePath, existingLock = null) 
     uncompressedBytes: totalRawBytes,
   };
 
-  // The embedded copy carries no build time, so the zip bytes depend only on the file set.
+  // The embedded copy leaves out details of the download, so the same files give the same zip.
+  const { publishedAt: _publishedAt, upstreamArchiveSha256: _archive, ...embedded } = metadata;
   entries.push({
     name: 'metadata.json',
-    data: Buffer.from(`${JSON.stringify(metadata, null, 2)}\n`, 'utf8'),
+    data: Buffer.from(`${JSON.stringify(embedded, null, 2)}\n`, 'utf8'),
   });
 
   const packedZip = buildZipArchive(entries);
@@ -421,7 +417,12 @@ async function main() {
     console.log(`[pob-sync] Upstream latest release is already pinned (${snapshot.tagName}); nothing to do.`);
     return;
   }
-  if (!repin && snapshot.metadata.manifestSha256 !== lock.manifestSha256) {
+  // Only an explicit --tag may replace the content of a tag that is already pinned.
+  if (
+    !requestedTag &&
+    lock?.tagName === snapshot.metadata.tagName &&
+    snapshot.metadata.manifestSha256 !== lock.manifestSha256
+  ) {
     throw new Error(
       `Upstream ${lock.tagName} no longer matches ${path.relative(ROOT, lockPath)} ` +
         `(file-set SHA-256 ${snapshot.metadata.manifestSha256} != ${lock.manifestSha256}). ` +

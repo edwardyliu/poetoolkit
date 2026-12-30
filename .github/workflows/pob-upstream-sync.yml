@@ -17,9 +17,7 @@ on:
         required: false
 
 permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: pob-upstream-sync
@@ -29,14 +27,21 @@ jobs:
   sync:
     name: Re-pin bundled PoB runtime
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+      report: ${{ steps.report.outcome }}
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Always update the default branch, whichever branch a manual run was started from.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -73,48 +78,43 @@ jobs:
         continue-on-error: true
         run: node scripts/pob-runtime-report.mjs --out pob-runtime-report.json --md pob-runtime-report.md
 
-      - name: Open or update pull request
+      - name: Hand the lock and report to the pull request job
         if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pob-sync
+          path: |
+            resources/pob-fallback.lock.json
+            pob-runtime-report.json
+            pob-runtime-report.md
+
+  # Kept separate so that no dependency or upstream code runs with a token that can write.
+  propose:
+    name: Open or update pull request
+    needs: sync
+    if: needs.sync.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Download the lock and report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pob-sync
+          path: pob-sync
+
+      - name: Open or update pull request
         env:
           GH_TOKEN: ${{ github.token }}
-          REPORT_OUTCOME: ${{ steps.report.outcome }}
-        run: |
-          VERSION=$(node -p "require('./resources/pob-fallback.lock.json').version")
-          BRANCH="chore/pob-runtime-v${VERSION}"
-          STATUS=$(node -p "try { require('./pob-runtime-report.json').summaryStatus } catch { 'broken' }")
-          if [ ! -f pob-runtime-report.md ]; then
-            printf '## PathOfBuilding-PoE2 v%s runtime check: **broken**\n\nThe report script failed; see the workflow log.\n' "$VERSION" > pob-runtime-report.md
-          fi
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B "$BRANCH"
-          git add resources/pob-fallback.lock.json
-          git commit -m "chore(pob): pin bundled PathOfBuilding-PoE2 runtime v${VERSION}"
-          git push --force origin "$BRANCH"
-
-          PR_TITLE="chore(pob): pin bundled PathOfBuilding-PoE2 runtime v${VERSION} (${STATUS})"
-          if [ "$REPORT_OUTCOME" != "success" ] || [ "$STATUS" != "ok" ]; then
-            gh label create "pob-upkeep:needs-agent" --color D93F0B \
-              --description "PoB runtime/artwork drift: follow docs/guide/pob-upkeep.md" --force
-            NEEDS_AGENT=true
-          else
-            NEEDS_AGENT=false
-          fi
-
-          if gh pr view "$BRANCH" > /dev/null 2>&1; then
-            if [ "$NEEDS_AGENT" = "true" ]; then
-              gh pr edit "$BRANCH" --title "$PR_TITLE" --body-file pob-runtime-report.md --add-label "pob-upkeep:needs-agent"
-            else
-              gh pr edit "$BRANCH" --title "$PR_TITLE" --body-file pob-runtime-report.md --remove-label "pob-upkeep:needs-agent" || \
-                gh pr edit "$BRANCH" --title "$PR_TITLE" --body-file pob-runtime-report.md
-            fi
-          else
-            if [ "$NEEDS_AGENT" = "true" ]; then
-              gh pr create --base "${{ github.event.repository.default_branch }}" --head "$BRANCH" \
-                --title "$PR_TITLE" --body-file pob-runtime-report.md --label "pob-upkeep:needs-agent"
-            else
-              gh pr create --base "${{ github.event.repository.default_branch }}" --head "$BRANCH" \
-                --title "$PR_TITLE" --body-file pob-runtime-report.md
-            fi
-          fi
+          REPORT_OUTCOME: ${{ needs.sync.outputs.report }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+          MANUAL_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+        run: bash scripts/propose-pob-update.sh pob-sync

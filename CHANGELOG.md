@@ -20,7 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Artwork drift report (`buildPobTreeArtReport`) with stable issue codes, recorded on install and on first tree export, logged as `[POB] assets:report`, shown in Settings → Path of Building with **Copy artwork report**, and available via `pob:getArtReport`; runbook in `docs/guide/pob-upkeep.md`.
 - PoB runtime updates stay hands-off: checks repeat about hourly while the app is open (at most every 6 hours, honoring GitHub rate limits); a release that fails manifest verification, the smoke calculation, or startup is remembered and skipped by automatic installs (a manual install retries it); a runtime that fails to boot falls back to the last verified one automatically; activating a version manually pins it (`pinnedRuntimeVersion`, shown in Settings with **Unpin**) so automatic installs and newer bundles never undo it.
 - `scripts/pob-runtime-report.mjs` (headless smoke + artwork report for a snapshot) and the daily `pob-upstream-sync.yml` workflow, which re-pins the bundled release on new upstream releases and opens a pull request with the report (labelled `pob-upkeep:needs-agent` when it is not clean).
-- The bundled offline PoB snapshot is a generated build artifact instead of a committed binary: `resources/pob-fallback.lock.json` pins the upstream tag and the SHA-256 of its file set, `npm run pob:bundle` / release builds generate a byte-identical `resources/pob-fallback.zip` from it and fail on any content mismatch, so upstream refreshes add about 1 KB to git history instead of 4–12 MB.
+- The bundled offline PoB snapshot is a generated build artifact instead of a committed binary: `resources/pob-fallback.lock.json` pins the upstream tag and the SHA-256 of its file set, `npm run pob:bundle` / release builds generate `resources/pob-fallback.zip` from it and fail on any content mismatch, so upstream refreshes add about 1 KB to git history instead of 4–12 MB.
 
 - **Developer documentation site** (Sphinx + Furo, MyST Markdown) published to GitHub Pages by `.github/workflows/docs.yml`: architecture overview, step-by-step plugin development guide, extending-the-host guide, and an API reference generated from TSDoc comments (TypeDoc → `docs/_ext/tsapi.py`) with configuration-schema tables, error codes, and hooks/events.
 - `npm run docs` (strict `-W`, nitpicky) and `npm run docs:api`; the docs build fails when a public export lacks a TSDoc comment.
@@ -40,6 +40,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `ARCHITECTURE.md` and `docs/PLUGIN_API.md` moved into the docs site (`docs/guide/`); `AGENTS.md` rewritten as the agent map. The GitHub wiki is disabled in favor of the site.
 
 ### Fixed
+- macOS downloads have a valid local signature, so macOS no longer reports the app as damaged. They are not notarized: the first time, allow the app under System Settings, Privacy & Security.
+- Release builds stop when the bundled Path of Building runtime cannot start or calculate.
+- Checking for updates again keeps an installer that is already downloaded and verified, and a check that gets no answer stops after 20 seconds.
+- The daily Path of Building job stops when the files behind an already pinned release changed, instead of accepting them.
+- The app updater refuses an installer whose checksum is missing, keeps the checksum when an update check runs during a download, checks the file again before starting it, asks before installing from an unofficial repository, stays open when the installer cannot start, and restarts after a silent install.
+- Beta updates are ordered by number, so `beta.10` counts as newer than `beta.9`.
+- Linux packages build again; the executable is now named `poetoolkit`.
+- A failed update check no longer postpones the next automatic check by four hours.
+- Releases are built with a locked `electron-builder`, publish only after every platform's checksums are verified, must match the app version, and mark tags such as `v1.1.0-beta.1` as prereleases.
+- The daily PoB sync no longer overwrites fixes that someone pushed to its pull request branch.
 - PoB: a build that the Path of Building engine cannot load no longer breaks every later calculation until a restart, and a build it refuses shows an error instead of the numbers of the previous build.
 - PoB migration guide: a plan uses the passive tree of its To Stage. **Queue Nodes to HUD** is off when the two stages use different tree versions, because the HUD cannot show those nodes.
 - A crafted Path of Building share code, `pobb.in` link or item text can no longer freeze the app.
@@ -79,6 +89,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Importing an in-game `.build` file that lists several items for one slot equips the highest-level one.
 - Build sync and league detection find the game's folder when Windows Documents was moved, for example by OneDrive.
 - A chosen browser that fails to start is reported instead of causing an unexpected error.
+- The Windows portable exe and the Linux tar.gz point to the release page for updates instead of installing a second copy, and an AppImage update replaces the AppImage you start.
+- Clicking Install & Restart twice starts one installer, and old installers are deleted before the next download.
+- The warning before installing from another repository always names the repository the file came from.
+- macOS releases include the Intel (x64) build again.
 - The app window now runs inside Chromium's sandbox, which limits the damage a flaw in the browser engine could do.
 - One slow start of the Path of Building engine no longer switches you to an older version. It is tried again, and the app falls back only after three slow starts in a row.
 - Changing the Path of Building repository after an update check no longer installs the update from the old repository.

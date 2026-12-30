@@ -486,7 +486,7 @@ export class PobRuntimeUpdater {
         manifestSha256: extracted.manifestSha256,
         treeVersion: extracted.latestTreeVersion,
         installPath: targetDir,
-        // The bundle is smoke-tested when it is built (scripts/sync-pob-fallback.mjs + CI).
+        // Release builds stop unless the bundle passes the smoke check (scripts/build-release.mjs).
         smokePassed: true,
         isActive: options.activate,
         isBundled: true,

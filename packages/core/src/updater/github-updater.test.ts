@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   compareSemver,
   GitHubReleaseUpdater,
@@ -40,6 +40,10 @@ describe('Semver & SHA-256 helpers', () => {
     expect(compareSemver('1.0.0-beta.1', '1.0.0')).toBe(-1);
     expect(compareSemver('1.0.0-beta.2', '1.0.0-beta.1')).toBe(1);
     expect(compareSemver('1.0.0-alpha.1', '1.0.0-beta.1')).toBe(-1);
+    expect(compareSemver('1.0.0-beta.10', '1.0.0-beta.9')).toBe(1);
+    expect(compareSemver('1.0.0-beta', '1.0.0-beta.1')).toBe(-1);
+    expect(compareSemver('1.0.0-1', '1.0.0-alpha')).toBe(-1);
+    expect(compareSemver('1.0.0-beta.2', '1.0.0-beta.2')).toBe(0);
     expect(compareSemver('v0.1.0', '0.1.0')).toBe(0);
     expect(compareSemver('invalid', '0.1.0')).toBe(0);
   });
@@ -81,9 +85,14 @@ describe('selectReleaseAssetForPlatform', () => {
     expect(selectReleaseAssetForPlatform(sampleAssets, 'darwin', 'arm64')?.name).toBe(
       'poetoolkit-0.2.0-arm64.dmg',
     );
-    expect(selectReleaseAssetForPlatform(sampleAssets, 'darwin', 'riscv')?.name).toBe(
-      'poetoolkit-0.2.0-arm64.dmg',
-    );
+    // An arm64 build does not start on an Intel Mac
+    expect(
+      selectReleaseAssetForPlatform(
+        sampleAssets.filter((a) => a.name !== 'poetoolkit-0.2.0-x64.dmg'),
+        'darwin',
+        'x64',
+      ),
+    ).toBeNull();
     expect(
       selectReleaseAssetForPlatform(
         [{ name: 'poetoolkit-0.2.0-mac.zip', browser_download_url: 'https://dl/zip', size: 50 }],
@@ -208,7 +217,7 @@ describe('GitHubReleaseUpdater', () => {
     expect(state.releaseNotes).toContain('SQLite');
   });
 
-  it('continues gracefully when optional SHA256SUMS.txt fetch fails', async () => {
+  it('still reports the update when the SHA256SUMS.txt fetch fails', async () => {
     const fetcher: FetchLike = async (url) => {
       if (url.includes('/releases/latest')) {
         return makeRes(true, 200, {
@@ -240,5 +249,27 @@ describe('GitHubReleaseUpdater', () => {
 
     expect(state.status).toBe('update-available');
     expect(state.expectedSha256).toBeUndefined();
+  });
+
+  it('gives up when GitHub accepts the connection but never answers', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), 5);
+      return controller.signal;
+    });
+    const fetcher: FetchLike = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) return reject(new Error('no timeout set'));
+        signal.addEventListener('abort', () => reject(signal.reason));
+      });
+    const state = await new GitHubReleaseUpdater(fetcher).checkForUpdates({
+      currentVersion: '0.1.0',
+      githubRepo: 'example/poetoolkit',
+      platform: 'win32',
+    });
+    timeout.mockRestore();
+    expect(state.status).toBe('error');
+    expect(state.error).toContain('did not answer in time');
   });
 });
