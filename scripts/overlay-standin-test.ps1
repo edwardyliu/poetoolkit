@@ -148,7 +148,8 @@ $entry = Join-Path $root 'apps/desktop/out/main/index.js'
 if (-not (Test-Path $entry)) { throw 'Run npm run build first' }
 $profileDir = Join-Path ([IO.Path]::GetTempPath()) "poetoolkit-standin-$PID"
 $log = "$profileDir.log"
-$electron = node -p "require('electron')"
+# The first run also prints a download message, so keep only the path.
+$electron = node -p "require('electron')" | Select-Object -Last 1
 $env:ELECTRON_RUN_AS_NODE = $null
 $env:ELECTRON_RENDERER_URL = $null
 
