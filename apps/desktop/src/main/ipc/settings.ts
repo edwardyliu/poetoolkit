@@ -13,6 +13,7 @@ import {
 } from '@poetoolkit/core';
 import { sendToRenderer, type MainContext } from '../context.js';
 import type { LeagueSyncPayload } from '../ipc-contract.js';
+import { isNetworkOrDevicePath } from '../path-guard.js';
 import { refreshAndCacheEconomy } from '../services/economy.js';
 import { fetchPoe2Leagues, syncAndAutoDetectLeague } from '../services/leagues.js';
 import { createHandleIpc } from './handle-ipc.js';
@@ -25,7 +26,9 @@ import { createHandleIpc } from './handle-ipc.js';
  * the `Client.txt` watcher is restarted or stopped, and a league change loads that league's
  * cached stash and refreshes its economy (pushed as `event:stashSynced` / `event:leagueSync`).
  * `customBrowserPath` is ignored: Main launches that executable, so only the native picker
- * (`system:pickCustomBrowserExecutable`) may set it.
+ * (`system:pickCustomBrowserExecutable`) may set it. `plugins` is ignored too: it changes only
+ * through the validated `plugins:*` channels. A new `clientLogPath` on a network share is rejected
+ * unless it was chosen with `system:pickClientLogFile`.
  *
  * @param ctx - Host context.
  */
@@ -35,8 +38,15 @@ export function registerSettingsHandlers(ctx: MainContext): void {
 
   handleIpc(
     'settings:update',
-    async (_ev, { customBrowserPath: _ignored, ...patch }: Partial<AppSettings>) => {
+    async (
+      _ev,
+      { customBrowserPath: _browser, plugins: _plugins, ...patch }: Partial<AppSettings>,
+    ) => {
       const prev = settings.get();
+      // The picker saves its path itself, so a picked path equals the current one here.
+      if (patch.clientLogPath !== prev.clientLogPath && isNetworkOrDevicePath(patch.clientLogPath)) {
+        throw new Error('Use Browse to choose a Client.txt on a network drive.');
+      }
       const next = settings.update(patch);
 
       if (patch.hotkeys) {

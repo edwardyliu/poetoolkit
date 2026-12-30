@@ -26,3 +26,26 @@ it('only lets the native picker set the custom browser executable', async () => 
   const next = await invokeIpc<AppSettings>('settings:update', patch);
   expect(next.customBrowserPath).toBe('C:\\Browser\\browser.exe');
 });
+
+it('accepts a new network Client.txt path only from the native picker', async () => {
+  const share = '\\\\nas\\games\\Client.txt';
+  for (const clientLogPath of [share, '//nas/games/Client.txt', ' \\\\?\\UNC\\nas\\Client.txt']) {
+    await expect(invokeIpc('settings:update', { clientLogPath })).rejects.toThrow('Browse');
+  }
+  expect(t.bridge.gameLog.start).not.toHaveBeenCalled();
+  expect(t.ctx.settings.get().clientLogPath).toBe('');
+
+  dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [share] });
+  await invokeIpc('system:pickClientLogFile');
+  // The renderer saves the picked path again.
+  expect(await invokeIpc('settings:update', { clientLogPath: share })).toMatchObject({ clientLogPath: share });
+
+  await invokeIpc('settings:update', { clientLogPath: 'D:\\Games\\Client.txt' });
+  expect(t.bridge.gameLog.start).toHaveBeenLastCalledWith('D:\\Games\\Client.txt');
+});
+
+it('does not let settings:update change plugin configs', async () => {
+  const before = t.ctx.settings.get().plugins;
+  await invokeIpc('settings:update', { plugins: { pob: { enabled: true, config: { buildPlannerDirOverride: 'x' } } } });
+  expect(t.ctx.settings.get().plugins).toEqual(before);
+});

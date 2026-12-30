@@ -627,7 +627,15 @@ export function registerPobHandlers(ctx: MainContext): void {
     };
     const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
     if (res.canceled || res.filePaths.length === 0) return null;
-    return res.filePaths[0];
+    const picked = res.filePaths[0];
+    try {
+      // Saved here because `plugins:updateConfig` refuses new network paths from the renderer.
+      await ctx.registry.updatePluginConfig(POB_PLUGIN.manifest.id, { buildPlannerDirOverride: picked });
+      ctx.settings.update({ plugins: ctx.registry.exportPersistedStates() });
+    } catch {
+      // An invalid path (too long) is reported when the renderer saves it.
+    }
+    return picked;
   });
 
   handleIpc('pob:openBuildPlannerDir', async () => {

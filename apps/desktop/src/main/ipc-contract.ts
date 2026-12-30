@@ -731,7 +731,7 @@ export interface PoeToolkitDesktopApi {
   pobSyncToBuildPlanner(params: PobSyncToBuildPlannerRequest): Promise<PobSyncToBuildPlannerResult>;
   /** Returns the resolved and default PoE 2 `BuildPlanner` directories. IPC: `pob:getBuildPlannerDir`. */
   pobGetBuildPlannerDir(): Promise<PobBuildPlannerDirInfo>;
-  /** Opens a native folder picker to choose a custom `BuildPlanner` directory override. IPC: `pob:pickBuildPlannerDir`. */
+  /** Opens a native folder picker to choose a custom `BuildPlanner` directory override, and saves it. IPC: `pob:pickBuildPlannerDir`. */
   pobPickBuildPlannerDir(): Promise<string | null>;
   /** Opens the configured PoE 2 `BuildPlanner` folder in the OS file manager. IPC: `pob:openBuildPlannerDir`. */
   pobOpenBuildPlannerDir(): Promise<{ ok: boolean; error?: string }>;
