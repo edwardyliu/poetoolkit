@@ -48,6 +48,7 @@ import { PassiveTreeCanvas } from './PassiveTreeCanvas.js';
 import { PobItemStatsBody } from './PobItemStatsBody.js';
 import { PobMigrationGuide } from './PobMigrationGuide.js';
 import { formatPobNumber, toItemRarity } from './pob-format.js';
+import { usePobTreeGraph } from './usePobTreeGraph.js';
 
 type PobSubTab = 'gear' | 'tree' | 'skills' | 'migrate' | 'snapshots';
 
@@ -83,9 +84,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
     pobBuilds,
     pobActiveBuild,
     pobActiveSummary,
-    pobTreeGraph,
     pobTreeLoading,
-    pobTreeError,
     pobBusy,
     characterLevel,
     setPobTreeOverlayOpen,
@@ -145,12 +144,6 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
   }, [pobActiveBuild?.id, subTab]);
 
   useEffect(() => {
-    if ((subTab === 'tree' || subTab === 'migrate') && !pobTreeGraph && !pobTreeLoading && !pobTreeError) {
-      void pobLoadTreeGraph();
-    }
-  }, [pobLoadTreeGraph, pobTreeError, pobTreeGraph, pobTreeLoading, subTab]);
-
-  useEffect(() => {
     if (subTab !== 'snapshots' || !pobActiveBuild) return;
     let cancelled = false;
     void window.poetoolkit
@@ -166,6 +159,10 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
 
   const activeSpec =
     pobActiveBuild?.treeSpecs[pobActiveBuild.activeSpecIndex] ?? pobActiveBuild?.treeSpecs[0];
+  const { graph: pobTreeGraph, error: pobTreeError } = usePobTreeGraph(
+    activeSpec,
+    subTab === 'tree' || subTab === 'migrate',
+  );
   const activeItemSet = useMemo(() => {
     if (!pobActiveBuild) return null;
     return (

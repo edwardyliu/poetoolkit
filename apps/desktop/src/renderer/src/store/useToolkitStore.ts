@@ -62,7 +62,7 @@ import type {
 } from '../../../main/ipc-contract.js';
 import { logUiAction, setRendererDebugLogging } from '../lib/debug-log.js';
 import { errorMessage } from '../lib/utils.js';
-import { beginPobAction, endPobAction } from './pob-state.js';
+import { beginPobAction, endPobAction, pobTreeGraphFor, wantedPobTreeVersion } from './pob-state.js';
 
 /** A transient notification shown in HUD and Companion modes. */
 export interface ToastNotice {
@@ -243,6 +243,11 @@ export interface ToolkitState {
   pobActiveSummary: PobCalculationSummary | null;
   /** Loaded upstream PoE 2 passive tree graph for canvas & HUD guidance. */
   pobTreeGraph: PobTreeGraph | null;
+  /**
+   * Tree version asked for by the last load; `pobTreeGraph` and `pobTreeError` are its result. It
+   * differs from `pobTreeGraph.version` when the runtime lacks that version and sent its latest tree.
+   */
+  pobTreeVersion: string | null;
   /** `true` while the passive tree graph is loading from Main/Lua worker. */
   pobTreeLoading: boolean;
   /** Non-null when the last passive tree graph load failed (prevents automatic retry loops). */
@@ -340,7 +345,11 @@ export interface ToolkitState {
   dismissPobItemDelta: () => void;
   /** Clears the active level-up pulse badge on the Next Passive Nodes HUD. */
   clearPobLevelUpPulse: () => void;
-  /** Loads the upstream PoE 2 passive skill tree graph (cached in Main SQLite). */
+  /**
+   * Loads the upstream PoE 2 passive skill tree graph (cached in Main SQLite), by default in the
+   * version of the stage on screen. Replaces a graph of another version. Returns `null` when the
+   * load failed or another one is still running.
+   */
   pobLoadTreeGraph: (treeVersion?: string) => Promise<PobTreeGraph | null>;
   /**
    * Creates a new blank PoB 2 build and shows it, unless `activate` is `false`. Returns `true` on
@@ -604,6 +613,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   pobActiveBuild: null,
   pobActiveSummary: null,
   pobTreeGraph: null,
+  pobTreeVersion: null,
   pobTreeLoading: false,
   pobTreeError: null,
   fullViewportOverlayPluginId: null,
@@ -1213,7 +1223,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
     if (!open && get().pobTreeCompareOverride) {
       set({ pobTreeCompareOverride: null });
     }
-    if (open && !get().pobTreeGraph) {
+    if (open) {
       void get().pobLoadTreeGraph();
     }
   },
@@ -1224,15 +1234,14 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
 
   clearPobLevelUpPulse: () => set({ pobLevelUpPulse: null }),
 
-  pobLoadTreeGraph: async (treeVersion) => {
-    const existing = get().pobTreeGraph;
-    if (existing && (!treeVersion || existing.version === treeVersion)) {
-      return existing;
-    }
-    if (get().pobTreeLoading) return existing;
-    set({ pobTreeLoading: true, pobTreeError: null });
+  pobLoadTreeGraph: async (treeVersion = wantedPobTreeVersion(get())) => {
+    const existing = pobTreeGraphFor(get(), treeVersion);
+    if (existing) return existing;
+    // Views ask again when the running load ends and its graph is not the one they need.
+    if (get().pobTreeLoading) return null;
+    set({ pobTreeGraph: null, pobTreeVersion: treeVersion, pobTreeLoading: true, pobTreeError: null });
     try {
-      const graph = await window.poetoolkit.pobGetTreeGraph(treeVersion);
+      const graph = await window.poetoolkit.pobGetTreeGraph(treeVersion || undefined);
       set({ pobTreeGraph: graph, pobTreeLoading: false, pobTreeError: null });
       return graph;
     } catch (err) {
