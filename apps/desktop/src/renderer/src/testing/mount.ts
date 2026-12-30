@@ -64,8 +64,13 @@ export const hooks = {
   },
 };
 
-/** Mounts `element` and returns helpers that find rendered elements by label or text. */
-export function mount(element: ReactNode) {
+/**
+ * Mounts `element` and returns helpers that find rendered elements by label or text.
+ *
+ * @param element - What to mount.
+ * @param refs - Stand-ins for DOM nodes by tag name, given to the `ref` of each such element.
+ */
+export function mount(element: ReactNode, refs: Record<string, unknown> = {}) {
   const instances = new Map<string, Cell[]>();
   let live = new Set<string>();
   let root: Array<HostNode | string> = [];
@@ -78,6 +83,9 @@ export function mount(element: ReactNode) {
     }
     const { type, props } = node as ElementLike;
     if (type === FRAGMENT) return render(props.children, `${path}/f`);
+    if (typeof type === 'string' && type in refs && props.ref) {
+      (props.ref as { current: unknown }).current = refs[type];
+    }
     if (typeof type !== 'function') return [{ type, props, children: render(props.children, path) }];
     const own = `${path}/${type.name}`;
     if (type.prototype?.isReactComponent) {

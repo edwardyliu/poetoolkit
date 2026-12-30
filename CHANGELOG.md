@@ -84,6 +84,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Opening another player's profile in the sign-in window no longer saves that player as your account.
 - Price check opens within about a second of reading the item, even when pathofexile.com is slow to answer.
 - Debug logs no longer show the full file path when a file action you started fails.
+- The app opens without waiting for Trade2 data to download, and a league change found during startup is no longer missed.
+- Regex search: clicking a preset in the town Quick Bar while editing another one no longer lets **Update** overwrite the edited preset, and the message names the window the search was really sent to.
+- The town Quick Bar and the Next Passive Nodes HUD stay hidden after you hide them, until you change zone or level up.
+- PoB panel: deleting a build asks first, and restoring a snapshot saves your current build as a snapshot before replacing it.
+- PoB panel: removing a skill group keeps your main skill, and clearing gear or marking a passive no longer reports success when it failed.
+- PoB panel: switching builds quickly always shows the last one you picked, and the migration guide no longer keeps an ascendancy of another class.
+- Zooming the passive tree no longer scrolls the panel around it, and screen readers announce the tree by name.
+- Price check: changing the league clears the old listings and updates the links and estimate, and automatic search runs once per captured item instead of each time the overlay opens.
+- Running from source: `npm run dev` works right after `npm install`.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

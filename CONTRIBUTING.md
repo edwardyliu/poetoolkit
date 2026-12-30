@@ -20,6 +20,7 @@ Thank you for helping make **PoEToolkit** the best free, open-source companion t
 npm install
 
 # Run interactive dev mode (Vite HMR + structured dev action logging)
+# This builds packages/* first; restart it after changing files there
 npm run dev
 ```
 

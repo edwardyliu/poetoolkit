@@ -12,7 +12,8 @@ function bridge() {
   const handlers = new Map<string, Set<(value: unknown) => void>>();
   const getInitialState = vi.fn(async () => initial);
   const parseItemText = vi.fn(async () => null);
-  const api = new Proxy({ getInitialState, parseItemText }, {
+  const getDatabaseStats = vi.fn(async () => null);
+  const api = new Proxy({ getInitialState, parseItemText, getDatabaseStats }, {
     get(target, key: string) {
       if (!key.startsWith('on')) return Reflect.get(target, key);
       return (cb: (value: unknown) => void) => {
@@ -51,6 +52,66 @@ it('keeps fresh zone and attachment events while loading the initial snapshot', 
   expect(store.getState().overlayStatus.gameAttached).toBe(true);
 });
 
+it('starts without waiting for the sample item and applies events sent before the snapshot', async () => {
+  const { api, emit } = bridge();
+  api.parseItemText.mockReturnValue(new Promise(() => {}));
+  const initial = store.getInitialState();
+  const loading = store.getState().initialize();
+  emit('onUpdateStatus', { ...initial.updateState, status: 'checking' });
+  emit('onUpdateStatus', { ...initial.updateState, status: 'up-to-date' });
+  emit('onHotkeyTriggered', { action: 'openSettings', activeModule: 'settings' });
+  emit('onLeagueSync', {
+    availableLeagues: ['Hardcore'], leagueDetection: initial.leagueDetection,
+    settings: { ...initial.settings, league: 'Hardcore' },
+  });
+  await loading;
+  expect(store.getState().initialized).toBe(true);
+  expect(store.getState().updateState.status).toBe('up-to-date');
+  expect(store.getState().settings.league).toBe('Hardcore');
+  expect(store.getState().activeTab).toBe('settings');
+});
+
+it('shows the sample item only while nothing was captured, and survives its failure', async () => {
+  const { api, emit } = bridge();
+  const sample = { item: { name: 'Sample' }, matchedStatIds: {} };
+  const captured = { item: { name: 'Captured' }, matchedStatIds: {} };
+  api.parseItemText.mockResolvedValueOnce(sample as never);
+  await store.getState().initialize();
+  await vi.waitFor(() => expect(store.getState().parsedItemResult).toBe(sample));
+
+  store.setState(store.getInitialState(), true);
+  let finish: (value: unknown) => void = () => {};
+  api.parseItemText.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }) as never);
+  await store.getState().initialize();
+  emit('onHotkeyTriggered', { action: 'priceCheck', activeModule: 'price-check', capturedItem: captured });
+  finish(sample);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(store.getState().parsedItemResult).toBe(captured);
+
+  store.setState(store.getInitialState(), true);
+  // Vitest fails the run if this rejection is left unhandled.
+  api.parseItemText.mockRejectedValueOnce(new Error('offline'));
+  await store.getState().initialize();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(store.getState()).toMatchObject({ initialized: true, parsedItemResult: null });
+});
+
+it('rebuilds the links of a captured item after a league sync', async () => {
+  const { api, emit } = bridge();
+  await store.getState().initialize();
+  const item = { rawText: 'item text' };
+  emit('onHotkeyTriggered', {
+    action: 'priceCheck', activeModule: 'price-check', capturedItem: { item, matchedStatIds: {}, links: 'old' },
+  });
+  expect(store.getState().autoSearchItem).toBe(item);
+  api.parseItemText.mockResolvedValueOnce({ item: { ...item }, matchedStatIds: {}, links: 'new' } as never);
+  const { leagueDetection, settings } = store.getState();
+  emit('onLeagueSync', { availableLeagues: [], leagueDetection, settings: { ...settings, league: 'Hardcore' } });
+  await vi.waitFor(() => expect(store.getState().parsedItemResult?.links).toBe('new'));
+  expect(store.getState().parsedItemResult?.item).toBe(item);
+  expect(api.parseItemText).toHaveBeenLastCalledWith('item text');
+});
+
 it('preserves the stash search on repeated reports of the same zone', async () => {
   const { zone } = bridge();
   await store.getState().initialize();
@@ -60,6 +121,23 @@ it('preserves the stash search on repeated reports of the same zone', async () =
   expect(store.getState().activeStashRegex).toBe('boots');
   zone('Clearfell');
   expect(store.getState().activeStashRegex).toBe('');
+});
+
+it('keeps HUD widgets hidden until the zone changes or the player levels up', async () => {
+  const { emit, zone } = bridge();
+  await store.getState().initialize();
+  zone('Clearfell Encampment');
+  store.setState({ presetBarHiddenZone: 'Clearfell Encampment', nextPassivesHudHidden: true });
+  zone('Clearfell Encampment');
+  expect(store.getState()).toMatchObject({
+    presetBarHiddenZone: 'Clearfell Encampment', nextPassivesHudHidden: true,
+  });
+  zone('Clearfell');
+  expect(store.getState()).toMatchObject({ presetBarHiddenZone: null, nextPassivesHudHidden: true });
+  emit('onGameLogEvent', {
+    type: 'level-up', characterName: 'Player', className: 'Monk', level: 42, isOwnCharacter: true,
+  });
+  expect(store.getState().nextPassivesHudHidden).toBe(false);
 });
 
 it('retries failed startup without leaving listeners behind', async () => {
@@ -169,4 +247,34 @@ it('keeps the build on screen when another one is created without activating it'
   expect(store.getState().pobActiveBuild?.id).toBe('new');
   pobCreateBuild.mockRejectedValue(new Error('disk full'));
   expect(await store.getState().pobCreateBuild()).toBe(false);
+});
+
+it('shows the build chosen last when an earlier choice answers late', async () => {
+  const slow = deferred();
+  const reply = (id: string) => ({ doc: { ...build, id }, summary: null, builds: [{ id }] });
+  vi.stubGlobal('window', {
+    poetoolkit: {
+      pobSetActiveBuild: vi.fn((id: string) => (id === 'a' ? slow.promise : Promise.resolve(reply(id)))),
+      pobImportBuild: async () => reply('imported'),
+      pobCloneBuild: async () => reply('clone'),
+      pobCreateBuild: async () => reply('new'),
+      pobDeleteBuild: async () => ({ builds: [{ id: 'left' }], activeBuild: { ...build, id: 'left' }, activeSummary: null }),
+    },
+  });
+  const { pobSelectBuild, pobImportBuild, pobCloneBuild, pobCreateBuild, pobDeleteBuild } = store.getState();
+  const late = [];
+  for (const [id, act] of [
+    ['b', () => pobSelectBuild('b')],
+    ['imported', () => pobImportBuild({ mode: 'xml', input: '<x/>' })],
+    ['clone', () => pobCloneBuild('b')],
+    ['new', () => pobCreateBuild()],
+    ['left', () => pobDeleteBuild('b')],
+  ] as const) {
+    late.push([id, pobSelectBuild('a'), await act()] as const);
+    expect(store.getState().pobActiveBuild?.id).toBe(id);
+  }
+  slow.resolve(reply('a'));
+  await Promise.all(late.map(([, pending]) => pending));
+  expect(store.getState().pobActiveBuild?.id).toBe('left');
+  expect(store.getState().pobBuilds).toEqual([{ id: 'left' }]);
 });
