@@ -1051,7 +1051,7 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
         dbStats: refreshed.dbStats,
         stashSyncing: false,
       });
-      if (snapshot.error && snapshot.items.length === 0) {
+      if (snapshot.error) {
         get().showToast(snapshot.error, 'warn');
       } else if (snapshot.items.length === 0) {
         get().showToast(

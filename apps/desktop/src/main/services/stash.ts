@@ -49,7 +49,7 @@ export function loadInitialStashSnapshot(
  * than `STASH_AUTO_SYNC_TTL_MS`, unless `force`. A successful sync updates
  * `ctx.state.stashSnapshot`, merges new tabs into `stashSearch.publicTabOrder`, and pushes
  * `event:stashSynced`. A sync that stopped part-way never replaces a stored snapshot with more
- * items, and is synced again next time instead of being served from the cache.
+ * items and never counts as fresh; a snapshot that is kept instead still ages from its own sync.
  *
  * @param ctx - Host context.
  * @param accountNameOverride - Account to sync (saved to settings when it differs); defaults to

@@ -394,3 +394,15 @@ it('logs that a toast was shown without its text, which can name the account', (
   expect(store.getState().toast?.message).toBe('Detected account: Jane#1234');
   expect(logDebugAction).toHaveBeenCalledExactlyOnceWith('UI', 'toast', { tone: 'warn' }, 'warn');
 });
+
+it('warns when a stash sync stopped part-way, even when it has items to show', async () => {
+  const { api } = bridge();
+  const partial = {
+    accountName: 'Exile#1234', league: 'Standard', syncedAtMs: 1, tabs: [{}], items: [{}], totalReportedByApi: 9,
+    truncated: true, error: 'Partial sync (1 items) — network down',
+  };
+  vi.stubGlobal('window', { poetoolkit: { getInitialState: api.getInitialState, syncPublicStash: async () => partial } });
+  await store.getState().syncPublicStash();
+  expect(store.getState().toast).toMatchObject({ message: partial.error, tone: 'warn' });
+  expect(store.getState().stashSnapshot).toBe(partial);
+});

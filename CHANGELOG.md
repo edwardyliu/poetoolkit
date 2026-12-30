@@ -52,7 +52,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PoB passive tree: upstream mastery artwork placeholders (`isOnlyImage`) are no longer drawn as 435 allocatable phantom nodes, and pathing keeps the main tree and each ascendancy in separate point pools (main-tree clicks could previously path into an ascendancy).
 - PoB level-up guidance ignores party members' level-ups from `Client.txt` (the player's character is `trackedCharacterName`, or learned from the first level-up matching the active build's class), and character names are no longer written to the dev log.
 - The PoB clipboard observer only reads the clipboard while Path of Exile 2 is in front (or the interactive overlay is on it), never while the game is not running.
-- Deleting a saved PoB build only removes `.build` files that PoEToolkit synced itself, from the folder it wrote them to. It could previously delete a file of the same name that you had saved in the game's `BuildPlanner` folder. Files synced by an older version are left in place.
+- Deleting a saved PoB build only removes `.build` files that PoEToolkit synced itself, from the folder it wrote them to. It could previously delete a file of the same name that you had saved in the game's `BuildPlanner` folder.
 - **Create current profile** in the PoB migration guide keeps your target build active.
 - A PoB runtime update interrupted while starting (for example by a calculation) is retried instead of being recorded as a rejected release.
 - Starting PoEToolkit while it is already running shows the running copy instead of opening a second one with its own hotkeys and settings.
@@ -131,7 +131,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - League detection reads only trade whispers and the game's own log lines, so a chat message such as "died in hardcore" no longer switches your league.
 - Importing an in-game `.build` file no longer fails when an unknown Unique has a long note or an unknown gem has a long ID.
 - PoB upgrade comparison: Talismans are no longer suggested for the off-hand slot, because they are two-handed.
-- Stash sync: a lost connection part-way keeps the items already downloaded. A partial sync no longer replaces a stored one with more items, and is tried again at the next automatic sync.
+- Stash sync: a lost connection part-way keeps the items already downloaded. A partial sync no longer replaces a stored one with more items, never counts as up to date, and shows a warning instead of a success message.
 - PoB: changing the config, skills, stage or notes right after equipping an item no longer removes that item. Equipping also finishes without waiting for the calculation, and a message says when the calculation fails.
 - PoB: error messages no longer start with "Error invoking remote method".
 - PoB gear view: items with 0 quality no longer show a stray 0 next to the item level.
