@@ -92,7 +92,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PoB panel: switching builds quickly always shows the last one you picked, and the migration guide no longer keeps an ascendancy of another class.
 - Zooming the passive tree no longer scrolls the panel around it, and screen readers announce the tree by name.
 - Price check: changing the league clears the old listings and updates the links and estimate, and automatic search runs once per captured item instead of each time the overlay opens.
-- Running from source: `npm run dev` works right after `npm install`.
+- Running from source: `npm run dev` works right after `npm install`. Its first start downloads Electron.
 - Exporting a shared PoB build with an oversized item line to a `.build` file no longer freezes the app.
 - Imported PoB builds keep the chosen skill mode, stages, weapon sets, gem corruption, Spectres and Beast companions, so their results match desktop PoB. Import a saved build again to restore them.
 - PoB migration guide: comparing two stages now lists their gem and gear changes, and gems you changed in the PoB panel are used.
@@ -120,7 +120,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PoB panel: build notes are saved when a hotkey opens another panel while you are typing.
 - Syncing a PoB build no longer replaces a `.build` file that PoEToolkit did not write, such as the guide you imported it from. The build is saved as `<name> (PoEToolkit).build` instead.
 - PoB: when a sync of several stages fails part way, deleting the build now also removes the files it had already written.
+- PoB: `pobb.in` links that differ only in upper and lower case are no longer treated as the same build.
+- The pathofexile.com sign-in window shows the address of the current site in its title.
 - macOS: **Open Folder** in the PoB settings no longer starts an app when the `BuildPlanner` folder is set to one.
+- A debug log file that cannot be written no longer causes an error message. Logging continues in the console.
 - Passive tree: releasing a mouse press that began outside the tree no longer allocates or refunds passives.
 - Settings: the overlay opacity slider reaches 100% and the 94% default, and goes down to 45%.
 - Align Rail: stash rows can be marked Public with the keyboard (arrow keys to move, Space to toggle).
