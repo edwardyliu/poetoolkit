@@ -240,6 +240,36 @@ it('keeps an equipped item when the config changes before the equip answers', as
   );
 });
 
+it('keeps a gem name typed during a save, and gives a name back only when nothing was saved', async () => {
+  show(blank);
+  let finish: (res: unknown) => void = () => {};
+  api.pobSaveBuild.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const view = mount(<PobPanel />);
+  view.click('Skills & Config (0)');
+  const typed = () => view.get('Skill gem name').props.value;
+  const add = (name: string) => {
+    view.change('Skill gem name', { value: name });
+    view.click('Add Skill');
+  };
+  add('Spark');
+  view.change('Skill gem name', { value: 'Frostbolt' });
+  await view.settle();
+  finish({ doc: api.pobSaveBuild.mock.calls[0][0], summary: null, builds: [] });
+  await view.settle();
+  expect(typed()).toBe('Frostbolt');
+  expect(store.getState().pobActiveBuild?.skillGroups.map((g) => g.label)).toEqual(['Spark']);
+
+  api.pobSaveBuild.mockRejectedValueOnce(new Error('disk full'));
+  add('Arc');
+  await view.settle();
+  expect(typed()).toBe('Arc');
+
+  api.pobSaveBuild.mockImplementationOnce(async (doc) => ({ doc, summary: null, builds: [], warnings: ['Deferred'] }));
+  view.click('Add Skill');
+  await view.settle();
+  expect(typed()).toBe('');
+});
+
 it('shows no stray 0 for an item with quality 0', () => {
   const rawText = 'Rarity: RARE\nLid\nIron Cap\nItem Level: 80\nQuality: 0\nImplicits: 0\n+50 to maximum Life';
   const item = { id: 1, name: 'Lid', baseType: 'Iron Cap', rarity: 'RARE', rawText };

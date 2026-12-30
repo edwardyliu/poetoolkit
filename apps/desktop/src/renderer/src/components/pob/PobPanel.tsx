@@ -39,6 +39,7 @@ import {
   type PobParsedItemDetails,
   type PobSkillGroup,
 } from '@poetoolkit/core';
+import { beginPobAction, endPobAction } from '../../store/pob-state.js';
 import { useToolkitStore } from '../../store/useToolkitStore.js';
 import { cn, errorMessage, getRarityStyles } from '../../lib/utils.js';
 import type { RendererPluginPanelProps } from '../../plugins/types.js';
@@ -283,17 +284,20 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
   };
 
   const handleAddSkillGroup = async () => {
-    if (!newGemName.trim()) return;
-    await saveBuildEdit((doc) => {
+    const name = newGemName.trim();
+    if (!name) return;
+    // Cleared at once, so the next name can be typed during the save. A warning means it was saved.
+    setNewGemName('');
+    const saved = await saveBuildEdit((doc) => {
       const nextGroup: PobSkillGroup = {
-        label: newGemName.trim(),
+        label: name,
         slot: '',
         enabled: true,
         includeInFullDps: true,
         mainActiveSkill: 1,
         gems: [
           {
-            nameSpec: newGemName.trim(),
+            nameSpec: name,
             level: Math.min(20, Math.max(1, Math.ceil(doc.level / 4))),
             quality: 0,
             enabled: true,
@@ -307,7 +311,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
         mainSocketGroup: doc.skillGroups.length === 0 ? 1 : doc.mainSocketGroup,
       };
     });
-    setNewGemName('');
+    if (saved === null) setNewGemName((typed) => (typed.trim() ? typed : name));
   };
 
   const handleAddSupportGem = async (groupIdx: number, gemName: string) => {
@@ -369,7 +373,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
 
   const handleRestoreSnapshot = async (target: PobBuildSnapshotRecord) => {
     if (!pobActiveBuild) return;
-    useToolkitStore.setState({ pobBusy: true });
+    useToolkitStore.setState(beginPobAction);
     try {
       // Restoring replaces the build, so its current version is saved first. If that fails, stop.
       const backup = await window.poetoolkit.pobSaveSnapshot(
@@ -382,7 +386,7 @@ export function PobPanel({ compactOverlay }: RendererPluginPanelProps) {
     } catch (err) {
       showSnapshotError(err);
     } finally {
-      useToolkitStore.setState({ pobBusy: false });
+      useToolkitStore.setState(endPobAction);
     }
   };
 
