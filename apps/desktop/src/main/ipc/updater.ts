@@ -8,7 +8,7 @@ import type { MainContext } from '../context.js';
 import { createHandleIpc } from './handle-ipc.js';
 
 /**
- * Registers `updater:check` (which also throttles the next automatic startup check),
+ * Registers `updater:check` (which, when it succeeds, also throttles the next automatic startup check),
  * `updater:download`, and `updater:installAndRestart`.
  *
  * @param ctx - Host context.
@@ -20,7 +20,9 @@ export function registerUpdaterHandlers(ctx: MainContext): void {
 
   handleIpc('updater:check', async () => {
     const res = await updater.checkForUpdates();
-    localDb.setCachedApi('updater:lastCheck', 'updater', { checkedAtMs: Date.now() }, UPDATE_CHECK_TTL_MS);
+    if (res.status !== 'error') {
+      localDb.setCachedApi('updater:lastCheck', 'updater', { checkedAtMs: Date.now() }, UPDATE_CHECK_TTL_MS);
+    }
     return res;
   });
 

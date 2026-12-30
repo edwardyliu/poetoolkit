@@ -152,7 +152,7 @@ export class GitHubReleaseUpdater {
 
   /**
    * Checks the latest GitHub release of `githubRepo` against `currentVersion` and picks the asset
-   * for this platform/architecture (plus its SHA-256 from `SHA256SUMS.txt` when published).
+   * for this platform/architecture (plus its SHA-256 from `SHA256SUMS.txt`, without which the app refuses to download it).
    *
    * Never throws: network and validation failures are returned as `status: 'error'`.
    *
@@ -248,7 +248,7 @@ export class GitHubReleaseUpdater {
             expectedSha256 = sums[selectedAsset.name.toLowerCase()];
           }
         } catch {
-          // Optional checksum lookup failure is non-fatal
+          // Without a checksum the update is still reported, but the app refuses to download it
         }
       }
 

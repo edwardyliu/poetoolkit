@@ -32,9 +32,9 @@ export const ipcMain = {
 /** Mock of `electron.clipboard`. */
 export const clipboard = { writeText: vi.fn(async () => {}), readText: vi.fn(async () => '') };
 /** Mock of `electron.dialog`. */
-export const dialog = { showOpenDialog: anyMock(), showSaveDialog: anyMock() };
+export const dialog = { showOpenDialog: anyMock(), showSaveDialog: anyMock(), showMessageBox: anyMock() };
 /** Mock of `electron.shell`. */
-export const shell = { openExternal: anyMock() };
+export const shell = { openExternal: anyMock(), openPath: anyMock() };
 /** Mock of `electron.app` (unpackaged). */
 export const app = {
   quit: anyMock(),
@@ -42,6 +42,9 @@ export const app = {
   isPackaged: false,
   getVersion: vi.fn(() => '0.0.0-test'),
   getAppPath: vi.fn(() => '/nonexistent-app'),
+  hasSingleInstanceLock: vi.fn(() => false),
+  releaseSingleInstanceLock: anyMock(),
+  requestSingleInstanceLock: vi.fn(() => true),
 };
 /** Mock of `electron.screen`; the cursor sits at (150, 130). */
 export const screen = { getCursorScreenPoint: vi.fn(() => ({ x: 150, y: 130 })) };

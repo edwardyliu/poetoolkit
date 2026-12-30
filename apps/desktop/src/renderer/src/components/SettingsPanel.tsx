@@ -860,7 +860,18 @@ export function SettingsPanel() {
                   )}
 
                   {updateState.status === 'error' && updateState.error && (
-                    <div className="text-[10px] text-amber-300">{updateState.error}</div>
+                    <div className="text-[10px] text-amber-300">
+                      {updateState.error}{' '}
+                      {updateState.releaseUrl && (
+                        <button
+                          type="button"
+                          className="underline"
+                          onClick={() => void window.poetoolkit.openExternalUrl(updateState.releaseUrl!)}
+                        >
+                          Open release page
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
 

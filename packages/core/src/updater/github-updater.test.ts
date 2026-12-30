@@ -208,7 +208,7 @@ describe('GitHubReleaseUpdater', () => {
     expect(state.releaseNotes).toContain('SQLite');
   });
 
-  it('continues gracefully when optional SHA256SUMS.txt fetch fails', async () => {
+  it('still reports the update when the SHA256SUMS.txt fetch fails', async () => {
     const fetcher: FetchLike = async (url) => {
       if (url.includes('/releases/latest')) {
         return makeRes(true, 200, {
