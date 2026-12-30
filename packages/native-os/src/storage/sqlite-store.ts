@@ -138,7 +138,13 @@ export class LocalSqliteStore {
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     }
     this.db = new DatabaseSync(dbPath);
-    this.initializeSchema();
+    try {
+      this.initializeSchema();
+    } catch (err) {
+      // An open handle would stop the caller from moving a damaged file away on Windows.
+      this.close();
+      throw err;
+    }
   }
 
   private initializeSchema(): void {
