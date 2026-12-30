@@ -1,0 +1,241 @@
+import React from 'react';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import {
+  compileItemSearchRegex,
+  createDefaultPluginRegistry,
+  parsePoE2Item,
+  POE2_SAMPLE_ITEMS,
+  type AppSettings,
+} from '@poetoolkit/core';
+import { mount } from '../testing/mount.js';
+import { useToolkitStore as store } from '../store/useToolkitStore.js';
+import { getRendererPlugin } from '../plugins/index.js';
+import { ItemLookupPanel } from './ItemLookupPanel.js';
+import { PriceCheckPanel } from './PriceCheckPanel.js';
+import { RegexBuilderPanel } from './RegexBuilderPanel.js';
+import { SettingsPanel } from './SettingsPanel.js';
+
+vi.mock('react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react')>()),
+  ...(await import('../testing/mount.js')).hooks,
+}));
+vi.mock('../store/useToolkitStore.js', async (importOriginal) => {
+  const { useToolkitStore } = await importOriginal<typeof import('../store/useToolkitStore.js')>();
+  const select = (selector = (state: ReturnType<typeof useToolkitStore.getState>) => state) =>
+    selector(useToolkitStore.getState());
+  return { useToolkitStore: Object.assign(select, useToolkitStore) };
+});
+
+const api = {
+  updateSettings: vi.fn(),
+  updateStashSearchConfig: vi.fn(),
+  saveRegexPreset: vi.fn(),
+  updateRegexPreset: vi.fn(),
+  searchTrade2: vi.fn(),
+  searchCodex: vi.fn(),
+  fetchWikiSummary: vi.fn(),
+  openExternalUrl: vi.fn(),
+  saveUiDraft: vi.fn(),
+};
+
+beforeAll(() => vi.stubGlobal('React', React));
+beforeEach(() => {
+  vi.resetAllMocks();
+  api.openExternalUrl.mockResolvedValue({ ok: true });
+  api.searchCodex.mockResolvedValue([]);
+  vi.stubGlobal('window', { poetoolkit: api });
+  vi.stubGlobal('document', { getElementById: () => null });
+  store.setState({ plugins: createDefaultPluginRegistry().listSnapshots() });
+});
+afterEach(() => store.setState(store.getInitialState(), true));
+afterAll(() => vi.unstubAllGlobals());
+
+const settings = () => store.getState().settings;
+const toast = () => store.getState().toast?.message;
+const setPluginConfig = (id: string, patch: Record<string, unknown>) =>
+  store.setState((s) => ({
+    plugins: s.plugins.map((p) => (p.manifest.id === id ? { ...p, config: { ...p.config, ...patch } } : p)),
+  }));
+
+// ---- Settings ----
+
+it('saves the Client.txt path once, on commit', () => {
+  api.updateSettings.mockReturnValue(new Promise(() => {}));
+  const view = mount(<SettingsPanel />);
+  view.change('Client.txt path', { value: 'C:\\Games' });
+  view.change('Client.txt path', { value: 'C:\\Games\\Client.txt' });
+  expect(api.updateSettings).not.toHaveBeenCalled();
+  expect(view.get('Client.txt path').props.value).toBe('C:\\Games\\Client.txt');
+  view.blur('Client.txt path');
+  expect(api.updateSettings).toHaveBeenCalledExactlyOnceWith({ clientLogPath: 'C:\\Games\\Client.txt' });
+});
+
+it('resets a cleared update repository and restores a rejected one', async () => {
+  const defaultRepo = settings().updates.githubRepo;
+  store.setState({ settings: { ...settings(), updates: { ...settings().updates, githubRepo: 'me/fork' } } });
+  api.updateSettings.mockImplementation(async (patch: Partial<AppSettings>) => ({ ...settings(), ...patch }));
+  const view = mount(<SettingsPanel />);
+  view.change('Update repository', { value: '' });
+  view.blur('Update repository');
+  await view.settle();
+  expect(settings().updates.githubRepo).toBe(defaultRepo);
+  expect(view.get('Update repository').props.value).toBe(defaultRepo);
+
+  api.updateSettings.mockRejectedValue(new Error('invalid'));
+  view.change('Update repository', { value: 'ab' });
+  view.blur('Update repository');
+  await view.settle();
+  expect(view.get('Update repository').props.value).toBe(defaultRepo);
+  expect(toast()).toContain('Could not save the repository');
+});
+
+it('lists every permission a plugin declares', () => {
+  const text = mount(<SettingsPanel />).text();
+  for (const { manifest } of store.getState().plugins) {
+    for (const permission of manifest.permissions ?? []) expect(text).toContain(permission);
+  }
+});
+
+it('keeps an auto-detected account when the regex settings field is left untouched', () => {
+  const Tab = getRendererPlugin('regex-builder')!.SettingsTabComponent!;
+  const snapshot = store.getState().plugins.find((p) => p.manifest.id === 'regex-builder')!;
+  const view = mount(<Tab snapshot={snapshot as never} onUpdateConfig={vi.fn()} onResetConfig={vi.fn()} />);
+  store.setState({
+    settings: { ...settings(), stashSearch: { ...settings().stashSearch, accountName: 'Exile#1234' } },
+  });
+  expect(view.get('Public stash account').props.value).toBe('Exile#1234');
+  view.blur('Public stash account');
+  expect(api.updateStashSearchConfig).not.toHaveBeenCalled();
+});
+
+// ---- Price check ----
+
+const [first, second] = POE2_SAMPLE_ITEMS.map((s) => ({ item: parsePoE2Item(s.clipboardText) }) as never);
+const listing = {
+  id: '1', itemName: 'Listed', baseType: 'Bow', priceAmount: 7, priceCurrency: 'exalted', prefixes: [],
+  suffixes: [{ text: '+30% to Fire Resistance' }], implicits: [], otherMods: [], properties: [],
+  characterName: 'Seller', indexedIso: new Date(0).toISOString(), whisper: 'hi',
+};
+
+it('drops a Trade2 result that arrives after the item changed', async () => {
+  let finish: (res: unknown) => void = () => {};
+  api.searchTrade2.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  store.setState({ parsedItemResult: first });
+  const view = mount(<PriceCheckPanel />);
+  const search = view.all().find((n) => n.type === 'button' && /Search|Live/.test(String(n.children)))!;
+  (search.props.onClick as () => void)();
+  store.setState({ parsedItemResult: second });
+  view.text();
+  finish({ listings: [listing], total: 1 });
+  await view.settle();
+  expect(view.text()).not.toContain('7 exalted');
+  expect(view.all().some((n) => n.type === 'button' && n.props.disabled === true && n === search)).toBe(false);
+});
+
+it.each([true, false])('reports a failed Trade2 search (automatic: %s)', async (compactOverlay) => {
+  setPluginConfig('price-check', { autoSearchOnCapture: true });
+  api.searchTrade2.mockRejectedValue(new Error('offline'));
+  store.setState({ parsedItemResult: first });
+  const view = mount(<PriceCheckPanel compactOverlay={compactOverlay} />);
+  if (!compactOverlay) {
+    const search = view.all().find((n) => n.type === 'button' && /Search|Live/.test(String(n.children)))!;
+    (search.props.onClick as () => void)();
+  }
+  await view.settle();
+  expect(api.searchTrade2).toHaveBeenCalledTimes(1);
+  expect(toast()).toBe('Trade2 search failed. Try again.');
+});
+
+it('opens listing details from a button that is separate from Whisper', async () => {
+  setPluginConfig('price-check', { autoSearchOnCapture: true });
+  api.searchTrade2.mockResolvedValue({ listings: [listing], total: 1 });
+  store.setState({ parsedItemResult: first });
+  const view = mount(<PriceCheckPanel compactOverlay />);
+  await view.settle();
+  const toggle = () => view.all().find((n) => n.type === 'button' && 'aria-expanded' in n.props)!;
+  expect(toggle().props['aria-expanded']).toBe(false);
+  expect(JSON.stringify(toggle().children)).not.toContain('Whisper');
+  (toggle().props.onClick as () => void)();
+  expect(toggle().props['aria-expanded']).toBe(true);
+  expect(view.text()).toContain('+30% to Fire Resistance');
+});
+
+// ---- Regex presets ----
+
+const filters = {
+  baseItems: ['Any Boots'], selectedStats: [], customIncludes: [], customExcludes: [], includeMode: 'and' as const,
+};
+const compiled = compileItemSearchRegex(filters).regex;
+const preset = { ...filters, id: 'p', name: 'Boots', category: 'custom', target: 'both', pinned: false, createdAtMs: 1 };
+
+it.each([
+  ['hand-edited', 'my own regex', 'my own regex'],
+  ['generated', compiled, null],
+])('loads the saved regex of a %s preset', (_kind, regex, manualRegex) => {
+  store.setState({ settings: { ...settings(), savedRegexPresets: [{ ...preset, regex } as never] } });
+  const view = mount(<RegexBuilderPanel />);
+  view.click("Edit this preset's base item & stats");
+  expect(store.getState().regexDraft.manualRegex).toBe(manualRegex);
+  expect(view.get('Stash search expression').props.value).toBe(regex);
+});
+
+it('limits preset names and reports a rejected save', async () => {
+  store.setState((s) => ({
+    regexDraft: { ...s.regexDraft, customIncludes: ['x'.repeat(80)], presetName: '' },
+  }));
+  api.saveRegexPreset.mockRejectedValue(new Error('invalid'));
+  const view = mount(<RegexBuilderPanel />);
+  expect(view.get('Preset name').props.maxLength).toBe(60);
+  view.click('Save');
+  await view.settle();
+  expect(api.saveRegexPreset.mock.calls[0][0].name.length).toBeLessThanOrEqual(60);
+  expect(toast()).toContain('Could not save the preset');
+});
+
+// ---- Wiki ----
+
+const entry = {
+  id: 'e', name: 'Beira', category: 'Boss', subtitle: 'Act 1', summary: 'Ice boss', guideSteps: ['Bring cold resistance'],
+  links: { poe2WikiUrl: '', poe2dbUrl: '', maxrollSearchUrl: '' },
+};
+
+it('lets the user close a walkthrough that the search opened', async () => {
+  setPluginConfig('item-lookup', { enableLiveWikiSearch: false });
+  api.searchCodex.mockResolvedValue([entry]);
+  store.setState((s) => ({ wikiSearchDraft: { ...s.wikiSearchDraft, query: 'beira' } }));
+  const view = mount(<ItemLookupPanel />);
+  await view.settle();
+  expect(view.text()).toContain('Bring cold resistance');
+  view.click('Hide Walkthrough / Tips');
+  expect(view.text()).not.toContain('Bring cold resistance');
+  view.click('Show Walkthrough & Tips');
+  expect(view.text()).toContain('Bring cold resistance');
+  view.click('Hide Walkthrough / Tips');
+  view.change('Search the wiki', { value: 'beira ' });
+  expect(view.text()).toContain('Bring cold resistance');
+});
+
+it('opens the selected article when its summary is missing', async () => {
+  api.searchCodex.mockResolvedValue([entry]);
+  api.fetchWikiSummary.mockResolvedValue(null);
+  const view = mount(<ItemLookupPanel />);
+  await view.settle();
+  view.click('Wiki Intro');
+  await view.settle();
+  expect(api.openExternalUrl.mock.calls[0][0]).toContain('Beira');
+});
+
+it('offers no inline summaries when they are turned off', async () => {
+  setPluginConfig('item-lookup', { showInlineQuickRead: false });
+  api.searchCodex.mockResolvedValue([entry]);
+  store.setState((s) => ({
+    wikiSearchDraft: {
+      ...s.wikiSearchDraft, query: 'beira',
+      wikiHits: [{ pageId: 1, title: 'Beira', snippet: '', wikiUrl: '', poe2dbSearchUrl: '', maxrollSearchUrl: '' } as never],
+    },
+  }));
+  const view = mount(<ItemLookupPanel />);
+  await view.settle();
+  expect(view.text()).not.toContain('Quick Read');
+  expect(view.text()).not.toContain('Wiki Intro');
+});
