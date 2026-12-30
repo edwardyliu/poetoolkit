@@ -74,6 +74,8 @@ export interface PobActiveBuildChangedPayload {
   summary: PobCalculationSummary | null;
   /** Updated saved-build list. */
   builds: PobSavedBuildMeta[];
+  /** Why a background recalculation failed; the build itself was saved. */
+  calculationError?: string;
 }
 
 /** Result returned by build-mutating PoB operations (`pob:createBuild`, `pob:saveBuild`, etc.). */

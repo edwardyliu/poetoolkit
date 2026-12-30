@@ -148,6 +148,12 @@ export function ItemLookupPanel() {
     () => buildGuideHubLinks(query, settings.league),
     [query, settings.league],
   );
+  const preferredHub = {
+    poe2wiki: { name: 'PoE2 Wiki', url: hubLinks.wikiSearchUrl },
+    poe2db: { name: 'PoE2DB', url: hubLinks.poe2dbSearchUrl },
+    maxroll: { name: 'Maxroll', url: hubLinks.maxrollSearchUrl },
+    mobalytics: { name: 'Mobalytics', url: hubLinks.mobalyticsSearchUrl },
+  }[pluginCfg.preferredGuideHub];
 
   const openExternal = async (url: string) => {
     const res = await window.poetoolkit.openExternalUrl(url);
@@ -193,18 +199,10 @@ export function ItemLookupPanel() {
             onChange={(e) => updateWikiSearchDraft({ query: e.target.value, activeSummary: null, wikiHits: [] })}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && query.trim()) {
-                const targetUrl =
-                  pluginCfg.preferredGuideHub === 'poe2db'
-                    ? hubLinks.poe2dbSearchUrl
-                    : pluginCfg.preferredGuideHub === 'maxroll'
-                      ? hubLinks.maxrollSearchUrl
-                      : pluginCfg.preferredGuideHub === 'mobalytics'
-                        ? hubLinks.mobalyticsSearchUrl
-                        : hubLinks.wikiSearchUrl;
-                void openExternal(targetUrl);
+                void openExternal(preferredHub.url);
               }
             }}
-            placeholder="Search any PoE 2 quest, boss, act bonus, ascendancy, mechanic, or item (Enter -> PoE2 Wiki)..."
+            placeholder={`Search any PoE 2 quest, boss, act bonus, ascendancy, mechanic, or item (Enter -> ${preferredHub.name})...`}
             className="w-full rounded-xl border border-zinc-700/80 bg-obsidian-950 py-2 pr-8 pl-9 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/60 focus:outline-none"
           />
           {query && (

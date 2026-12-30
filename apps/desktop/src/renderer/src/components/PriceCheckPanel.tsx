@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_PRICE_CHECK_PLUGIN_CONFIG,
+  getTradeMinDps,
   POE2_SAMPLE_ITEMS,
   type PriceCheckPluginConfig,
   type SelectedModFilter,
@@ -440,6 +441,8 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
     [modFilters],
   );
 
+  const minDps = item ? getTradeMinDps(item, includeBaseType) : undefined;
+
   const handleToggleMod = (modId: string) => {
     setModFilters((prev) => {
       const cur = prev[modId];
@@ -628,7 +631,10 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
                   Buyout / Online
                 </label>
               </div>
-              <span>{activeFilterCount} mod filters</span>
+              <span>
+                {activeFilterCount} mod filters
+                {minDps !== undefined && ` · DPS ≥ ${minDps}`}
+              </span>
             </div>
 
             {/* Scrollable Modifiers + Expandable Live Trade Listings */}
@@ -860,6 +866,7 @@ export function PriceCheckPanel({ compactOverlay = false }: PriceCheckPanelProps
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2 text-[11px]">
+                  {minDps !== undefined && <span className="text-zinc-400">DPS ≥ {minDps}</span>}
                   <label className="inline-flex cursor-pointer items-center gap-1 text-zinc-300">
                     <input
                       type="checkbox"

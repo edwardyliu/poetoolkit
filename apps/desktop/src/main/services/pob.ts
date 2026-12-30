@@ -661,7 +661,10 @@ export class PobService {
             // If a newer edit arrived while this run failed, allow one retry for the fresher XML;
             // otherwise notify the renderer so `summaryPending` clears instead of hanging forever.
             if (!state.dirty || consecutiveErrors >= 2) {
-              this.emitActiveBuildSnapshot(this.localDb.listPobBuilds());
+              // Disabling the plugin also stops the calculation; that is not an error to report.
+              const report = !this.disposed && this.isPluginEnabled();
+              const error = (err instanceof Error && err.message) || 'Build calculation failed.';
+              this.emitActiveBuildSnapshot(this.localDb.listPobBuilds(), report ? { buildId, error } : undefined);
               break;
             }
           }
@@ -1317,7 +1320,11 @@ export class PobService {
     return { buildId: rec.doc.id, summary };
   }
 
-  /** Equips a copied in-game item (or raw PoB item text) into a build slot and recalculates. */
+  /**
+   * Equips a copied in-game item (or raw PoB item text) into a build slot. Like
+   * {@link PobService.updatePassives}, returns once the build is saved and recalculates in the
+   * background.
+   */
   async equipItem(params: {
     buildId?: string;
     slot: string;
@@ -1342,7 +1349,7 @@ export class PobService {
       rarity: params.rarity,
       itemClass: params.itemClass,
     });
-    return this.saveBuild(doc, { setActive: rec.isActive, recalculate: true });
+    return this.saveBuild(doc, { setActive: rec.isActive, recalculate: 'background' });
   }
 
   /**
@@ -1764,12 +1771,17 @@ export class PobService {
     }
   }
 
-  private emitActiveBuildSnapshot(builds: PobSavedBuildMeta[]): void {
+  private emitActiveBuildSnapshot(
+    builds: PobSavedBuildMeta[],
+    failed?: { buildId: string; error: string },
+  ): void {
     const active = this.localDb.getActivePobBuild();
     this.callbacks.onActiveBuildChanged({
       build: active?.doc ?? null,
-      summary: active?.summary ?? null,
+      // After a failed calculation the stored summary belongs to an older version of the build.
+      summary: active && active.doc.id !== failed?.buildId ? active.summary : null,
       builds,
+      ...(failed ? { calculationError: failed.error } : {}),
     });
   }
 }
