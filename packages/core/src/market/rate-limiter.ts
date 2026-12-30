@@ -3,6 +3,8 @@
  *
  * @module
  */
+import type { FetchLike, FetchResponseLike } from './poe-ninja.js';
+
 /** One rule from an `X-Rate-Limit-<Rule>` header: at most `maxHits` per `periodSeconds`, else a penalty. */
 export interface RateLimitRule {
   maxHits: number;
@@ -41,6 +43,20 @@ export interface HeaderMapLike {
   get(name: string): string | null | undefined;
 }
 
+/** How {@link GggDynamicRateLimiter.request} classifies one request and bounds its wait. */
+export interface RateLimitedRequestOptions {
+  /** Endpoint family, for example `search` or `fetch`. GGG limits each one under its own policy. */
+  scope: string;
+  /** Longest rate-limit wait in ms. When the wait is longer, the request is not sent. */
+  maxWaitMs: number;
+}
+
+/** Policy name used when a response carries no `X-Rate-Limit-Policy`; its blocks apply to every request. */
+const UNNAMED_POLICY = 'default';
+
+/** Aborts a stalled request (including its body) so it cannot hold the queue forever. */
+const REQUEST_TIMEOUT_MS = 20_000;
+
 function parseTriples(raw: string | null | undefined): Array<[number, number, number]> {
   if (!raw) return [];
   return raw
@@ -60,8 +76,10 @@ function parseTriples(raw: string | null | undefined): Array<[number, number, nu
  * and `Retry-After` on every response to avoid triggering 429 penalties.
  */
 export class GggDynamicRateLimiter {
-  private windows = new Map<string, RateLimitWindowStatus & { updatedAtMs: number }>();
-  private blockedUntilMs = 0;
+  /** `hits` holds the time each counted request was first seen, oldest first. */
+  private windows = new Map<string, RateLimitWindowStatus & { updatedAtMs: number; hits: number[] }>();
+  private blockedUntilByPolicy = new Map<string, number>();
+  private policyByScope = new Map<string, string>();
   private queue: Promise<void> = Promise.resolve();
   private readonly safetyBufferMs: number;
 
@@ -75,6 +93,51 @@ export class GggDynamicRateLimiter {
    * or an active penalty/Retry-After cooldown is in effect.
    */
   async schedule<T>(task: () => Promise<T>): Promise<T> {
+    return this.enqueue(async () => {
+      await this.sleep(this.computeWaitMs(Date.now()));
+      return task();
+    });
+  }
+
+  /**
+   * Sends one request through the queue: waits for its policy, applies a 20 s timeout that starts
+   * when the request is sent, and reads the rate-limit headers before the next request may go.
+   *
+   * @param fetcher - HTTP client.
+   * @param url - Request URL.
+   * @param init - Request options; `signal` is replaced by the timeout.
+   * @param options - Endpoint family and longest acceptable wait.
+   * @returns The response, or a local HTTP 429 when the wait would exceed `maxWaitMs`.
+   */
+  async request(
+    fetcher: FetchLike,
+    url: string,
+    init: Parameters<FetchLike>[1],
+    options: RateLimitedRequestOptions,
+  ): Promise<FetchResponseLike> {
+    return this.enqueue(async () => {
+      const waitMs = this.computeWaitMs(Date.now(), options.scope);
+      if (waitMs > options.maxWaitMs) {
+        return {
+          ok: false,
+          status: 429,
+          headers: { get: () => null },
+          json: async () => ({}),
+          text: async () => '',
+        };
+      }
+      await this.sleep(waitMs);
+      const res = await fetcher(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      this.updateFromHeaders(res.headers, res.status, Date.now(), options.scope);
+      return res;
+    });
+  }
+
+  private async sleep(ms: number): Promise<void> {
+    if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  private async enqueue<T>(task: () => Promise<T>): Promise<T> {
     let release!: () => void;
     const prev = this.queue;
     this.queue = new Promise<void>((resolve) => {
@@ -83,10 +146,6 @@ export class GggDynamicRateLimiter {
 
     await prev;
     try {
-      const waitMs = this.computeWaitMs(Date.now());
-      if (waitMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
-      }
       return await task();
     } finally {
       release();
@@ -95,18 +154,33 @@ export class GggDynamicRateLimiter {
 
   /**
    * Updates internal rate-limit buckets from GGG HTTP response headers.
+   *
+   * @param headers - Response headers.
+   * @param statusCode - HTTP status; `Retry-After` is honored on 429.
+   * @param nowMs - Current time (injectable for tests).
+   * @param scope - Endpoint family the response belongs to, so later requests of that family
+   *   wait for this policy only.
    */
-  updateFromHeaders(headers: HeaderMapLike, statusCode?: number, nowMs = Date.now()): void {
-    const policy = headers.get('x-rate-limit-policy') ?? 'default';
+  updateFromHeaders(
+    headers: HeaderMapLike,
+    statusCode?: number,
+    nowMs = Date.now(),
+    scope?: string,
+  ): void {
+    const policy = headers.get('x-rate-limit-policy') ?? UNNAMED_POLICY;
+    if (scope) this.policyByScope.set(scope, policy);
+    const blockUntil = (untilMs: number) => {
+      this.blockedUntilByPolicy.set(
+        policy,
+        Math.max(this.blockedUntilByPolicy.get(policy) ?? 0, untilMs),
+      );
+    };
     const retryAfterRaw = headers.get('retry-after');
 
     if (statusCode === 429 && retryAfterRaw) {
       const retrySec = Number(retryAfterRaw);
       if (Number.isFinite(retrySec) && retrySec > 0) {
-        this.blockedUntilMs = Math.max(
-          this.blockedUntilMs,
-          nowMs + retrySec * 1000 + this.safetyBufferMs,
-        );
+        blockUntil(nowMs + retrySec * 1000 + this.safetyBufferMs);
       }
     }
 
@@ -129,6 +203,14 @@ export class GggDynamicRateLimiter {
         const [currentHits, _statePeriod, activePenaltySeconds] = stateTriples[i];
         const key = `${policy}:${lower}:${periodSeconds}`;
 
+        // GGG's count is authoritative. Hits we did not see (browser, earlier run) count from now.
+        const hits = (this.windows.get(key)?.hits ?? []).filter(
+          (hitMs) => hitMs + periodSeconds * 1000 > nowMs,
+        );
+        hits.push(nowMs);
+        while (hits.length < currentHits) hits.push(nowMs);
+        hits.splice(0, hits.length - currentHits);
+
         this.windows.set(key, {
           policy,
           ruleName,
@@ -137,21 +219,19 @@ export class GggDynamicRateLimiter {
           periodSeconds,
           activePenaltySeconds,
           updatedAtMs: nowMs,
+          hits,
         });
 
         if (activePenaltySeconds > 0) {
-          this.blockedUntilMs = Math.max(
-            this.blockedUntilMs,
-            nowMs + activePenaltySeconds * 1000 + this.safetyBufferMs,
-          );
-        } else if (currentHits >= maxHits) {
-          // Proactively pace before the next request hits 429
-          const pacedMs = Math.ceil((periodSeconds / Math.max(maxHits, 1)) * 1000) + this.safetyBufferMs;
-          this.blockedUntilMs = Math.max(this.blockedUntilMs, nowMs + pacedMs);
+          blockUntil(nowMs + activePenaltySeconds * 1000 + this.safetyBufferMs);
+        }
+        if (currentHits >= maxHits) {
+          // Full window: wait until enough of its oldest hits expire to leave one slot free
+          const freesSlotMs = hits[currentHits - maxHits] ?? nowMs;
+          blockUntil(freesSlotMs + periodSeconds * 1000 + this.safetyBufferMs);
         } else if (maxHits > 1 && currentHits === maxHits - 1) {
           // Gentle pacing when 1 hit remains in a tight burst window
-          const gentleMs = Math.min(1200, Math.ceil((periodSeconds / maxHits) * 500));
-          this.blockedUntilMs = Math.max(this.blockedUntilMs, nowMs + gentleMs);
+          blockUntil(nowMs + Math.min(1200, Math.ceil((periodSeconds / maxHits) * 500)));
         }
       }
     }
@@ -161,9 +241,27 @@ export class GggDynamicRateLimiter {
    * Milliseconds to wait before the next request is allowed.
    *
    * @param nowMs - Current time (injectable for tests).
+   * @param scope - Endpoint family; omit it for the longest wait of any policy.
    */
-  computeWaitMs(nowMs = Date.now()): number {
-    return Math.max(0, this.blockedUntilMs - nowMs);
+  computeWaitMs(nowMs = Date.now(), scope?: string): number {
+    const blocks = scope
+      ? [UNNAMED_POLICY, this.policyByScope.get(scope) ?? UNNAMED_POLICY].map(
+          (policy) => this.blockedUntilByPolicy.get(policy) ?? 0,
+        )
+      : [...this.blockedUntilByPolicy.values()];
+    return Math.max(0, ...blocks.map((untilMs) => untilMs - nowMs));
+  }
+
+  /**
+   * Describes the remaining wait for an error message, for example `45 s` or `5 min`.
+   *
+   * @param scope - Endpoint family.
+   * @param nowMs - Current time (injectable for tests).
+   */
+  describeWait(scope: string, nowMs = Date.now()): string {
+    const seconds = Math.ceil(this.computeWaitMs(nowMs, scope) / 1000);
+    if (seconds === 0) return 'a few seconds';
+    return seconds <= 90 ? `${seconds} s` : `${Math.ceil(seconds / 60)} min`;
   }
 
   /**

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GggDynamicRateLimiter } from './rate-limiter.js';
 import { stripPoeMarkup, Trade2Client } from './trade2-client.js';
 import { parsePoE2Item } from '../item-parser/parser.js';
@@ -43,7 +43,7 @@ describe('GggDynamicRateLimiter', () => {
     );
     expect(limiter.computeWaitMs(now)).toBe(1000);
 
-    // Exhausted window (5 of 5)
+    // Exhausted window (5 of 5): wait for the oldest hit to leave the 10 s window
     limiter.updateFromHeaders(
       makeHeaders({
         'X-Rate-Limit-Policy': 'trade-search',
@@ -54,7 +54,7 @@ describe('GggDynamicRateLimiter', () => {
       200,
       now,
     );
-    expect(limiter.computeWaitMs(now)).toBe(2100);
+    expect(limiter.computeWaitMs(now)).toBe(10_100);
 
     // Active penalty from server
     limiter.updateFromHeaders(
@@ -84,6 +84,183 @@ describe('GggDynamicRateLimiter', () => {
 
     limiter.updateFromHeaders(makeHeaders({ 'Retry-After': '12' }), 429, now);
     expect(limiter.computeWaitMs(now)).toBe(12_100);
+  });
+
+  it('never exceeds any of several windows, for bursts and for steady use', () => {
+    const rules = [[5, 10], [15, 60], [30, 300]];
+    for (const everyMs of [100, 9_000]) {
+      const limiter = new GggDynamicRateLimiter();
+      const sent: number[] = [];
+      let now = 1_000_000;
+      for (let i = 0; i < 100; i += 1) {
+        now += limiter.computeWaitMs(now, 'search');
+        sent.push(now);
+        const state = rules.map(([, period]) => sent.filter((t) => t > now - period * 1000).length);
+        rules.forEach(([max], w) => expect(state[w]).toBeLessThanOrEqual(max));
+        limiter.updateFromHeaders(
+          makeHeaders({
+            'X-Rate-Limit-Policy': 'trade-search',
+            'X-Rate-Limit-Rules': 'Ip',
+            'X-Rate-Limit-Ip': '5:10:60,15:60:300,30:300:1800',
+            'X-Rate-Limit-Ip-State': state.map((hits, w) => `${hits}:${rules[w][1]}:0`).join(','),
+          }),
+          200,
+          now + 50,
+          'search',
+        );
+        now += everyMs;
+      }
+      // Still uses the allowance instead of waiting out a full window for every request
+      expect(sent[99] - sent[0]).toBeLessThan(1_100_000);
+    }
+  });
+
+  it('waits a full period when a window was filled by requests it did not see', () => {
+    const limiter = new GggDynamicRateLimiter({ safetyBufferMs: 0 });
+    const headers = makeHeaders({ 'X-Rate-Limit-Ip': '30:300:1800', 'X-Rate-Limit-Ip-State': '30:300:0' });
+    limiter.updateFromHeaders(headers, 200, 1_000);
+    expect(limiter.computeWaitMs(1_000)).toBe(300_000);
+  });
+
+  it('blocks only the policy that is exhausted and describes the wait', () => {
+    const limiter = new GggDynamicRateLimiter({ safetyBufferMs: 0 });
+    const respond = (policy: string, state: string, scope: string) =>
+      limiter.updateFromHeaders(
+        makeHeaders({
+          'X-Rate-Limit-Policy': policy,
+          'X-Rate-Limit-Ip': '30:300:1800',
+          'X-Rate-Limit-Ip-State': state,
+        }),
+        200,
+        0,
+        scope,
+      );
+    respond('trade-fetch', '1:300:0', 'fetch');
+    respond('trade-search', '30:300:0', 'search');
+    expect(limiter.computeWaitMs(0, 'search')).toBe(300_000);
+    expect(limiter.computeWaitMs(0, 'fetch')).toBe(0);
+    expect(limiter.computeWaitMs(0)).toBe(300_000);
+    expect(limiter.describeWait('search', 0)).toBe('5 min');
+    expect(limiter.describeWait('search', 260_000)).toBe('40 s');
+    expect(limiter.describeWait('fetch', 0)).toBe('a few seconds');
+
+    // A 429 that names no policy holds back everything
+    limiter.updateFromHeaders(makeHeaders({ 'Retry-After': '7' }), 429, 0, 'data');
+    expect(limiter.computeWaitMs(0, 'fetch')).toBe(7_000);
+  });
+});
+
+describe('Trade2Client request queue', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const respond = (status: number, headers: Record<string, string> = {}, body: unknown = {}) => ({
+    ok: status === 200,
+    status,
+    headers: makeHeaders(headers),
+    json: async () => body,
+    text: async () => '',
+  });
+
+  it('applies a 429 to requests that were already queued', async () => {
+    vi.useFakeTimers({ now: 0 });
+    const sentAt: number[] = [];
+    const client = new Trade2Client(async () => {
+      sentAt.push(Date.now());
+      return sentAt.length === 1 ? respond(429, { 'Retry-After': '2' }) : respond(200);
+    });
+    const all = Promise.all([client.fetchLeagues(), client.loadStatDictionary(), client.loadItemRegistry()]);
+    await vi.runAllTimersAsync();
+    await all;
+    expect(sentAt[0]).toBe(0);
+    expect(sentAt[1]).toBeGreaterThanOrEqual(2_000);
+    expect(sentAt).toHaveLength(3);
+  });
+
+  it('reports a long cooldown at once instead of waiting or sending the search', async () => {
+    const item = parsePoE2Item(POE2_SAMPLE_ITEMS[1].clipboardText)!;
+    let searches = 0;
+    const client = new Trade2Client(async (url) => {
+      if (!url.includes('/search/')) return respond(200, {}, { result: [] });
+      searches += 1;
+      return respond(
+        200,
+        {
+          'X-Rate-Limit-Policy': 'trade-search',
+          'X-Rate-Limit-Ip': '30:300:1800',
+          'X-Rate-Limit-Ip-State': '30:300:0',
+        },
+        { id: 'q', result: ['a'], total: 1 },
+      );
+    });
+    // The exhausted search policy does not hold up the listing fetch that follows
+    expect((await client.search({ league: 'Standard', item })).error).toBeUndefined();
+    const limited = await client.search({ league: 'Hardcore', item });
+    expect(limited.error).toBe('GGG Trade API rate limit reached. Please retry in 6 min.');
+    expect(limited.rateLimit.isThrottled).toBe(true);
+    expect(searches).toBe(1);
+
+    const fetchLimited = new Trade2Client(async (url) => {
+      if (url.includes('/fetch/')) return respond(429, { 'Retry-After': '60' });
+      return respond(200, {}, { id: 'q', result: url.includes('/search/') ? ['a'] : [], total: 9 });
+    });
+    expect((await fetchLimited.search({ league: 'Standard', item })).error).toMatch(
+      /^Found 9 results, but .* rate limit .* retry in 6\d s\.$/,
+    );
+  });
+
+  it('aborts a stalled request so later ones still run', async () => {
+    const timeouts: AbortController[] = [];
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const controller = new AbortController();
+      timeouts.push(controller);
+      return controller.signal;
+    });
+    let calls = 0;
+    const client = new Trade2Client((_url, init) => {
+      calls += 1;
+      if (calls > 1) return Promise.resolve(respond(200, {}, { result: [{ id: 'Standard' }] }));
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('timed out')));
+      });
+    });
+    const stalled = client.loadItemRegistry();
+    const queued = client.fetchLeagues();
+    await vi.waitFor(() => expect(timeouts).toHaveLength(1)); // the queued request has no running timer
+    timeouts[0].abort();
+    expect(await stalled).toBe(0);
+    expect((await queued)[0].id).toBe('Standard');
+  });
+
+  it('reports enabled mod filters that have no Trade2 stat', async () => {
+    const bow = parsePoE2Item(POE2_SAMPLE_ITEMS[0].clipboardText)!;
+    const [mapped, unmapped, disabled] = bow.mods;
+    const client = new Trade2Client(async (url) => {
+      if (url.includes('/data/stats')) return respond(500);
+      return respond(200, {}, { id: 'q', result: [], total: 5 });
+    });
+    const options = {
+      league: 'Standard',
+      item: bow,
+      modFilters: [
+        { modId: mapped.id, enabled: true, tradeStatId: 'explicit.stat_1' },
+        { modId: unmapped.id, enabled: true },
+        { modId: disabled.id, enabled: false },
+      ],
+    };
+    const first = await client.search(options);
+    expect(first.unappliedModIds).toEqual([unmapped.id]);
+    expect(JSON.stringify(first.queryPayload)).toContain('explicit.stat_1');
+
+    // The same query from the cache reports the filters of this request, not of the first one
+    const cached = await client.search({ ...options, modFilters: options.modFilters.slice(0, 1) });
+    expect(cached).toMatchObject({ fromCache: true, unappliedModIds: [] });
+
+    const offline = new Trade2Client(async () => {
+      throw new Error('Offline');
+    });
+    expect((await offline.search(options)).unappliedModIds).toEqual([unmapped.id]);
   });
 });
 

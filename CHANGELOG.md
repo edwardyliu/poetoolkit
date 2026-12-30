@@ -61,6 +61,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The pathofexile.com sign-in window closes with a message when the page cannot be loaded, and web pages can no longer use the camera, microphone, location, or notifications.
 - The Price Check hint names the hotkey you have set instead of always saying Ctrl+D.
 - Debug logs no longer contain your account name or the paths of the log and `Client.txt` files.
+- Trade searches and stash sync respect every GGG rate-limit window and any active cooldown, so quick repeated price checks no longer risk a long lockout. When the wait is long, the price check shows the remaining time instead of hanging, and a stalled connection no longer blocks later requests.
+- Prices no longer mix leagues when poe.ninja is unreachable after a league switch, a single failed poe.ninja category keeps its last known prices, and exchange rates are correct when poe.ninja lists prices in Divine or Chaos Orbs.
+- Price estimates count only the modifiers the trade search could really filter by, and mark listing prices of stackable items as per unit.
+- Regex builder: base names with parentheses (for example `Waystone (Tier 15)`) and minimum values or items of 1000 and more now match, and the bow, staff, ring, and body armour slot filters no longer pick up crossbows, quarterstaves, "Dualstring" bows, or `Armour:` lines. Presets saved earlier keep their old expression until saved again.
+- Stash tabs that share a name keep their place in the tab order, and importing a stash file with such tabs no longer loses items.
+- A community route card with an unusual ID such as `constructor` no longer hides all route cards.
+- Plugins: disabling a plugin also disables plugins that depend on it indirectly, and Settings says when a plugin's invalid saved settings were reset.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

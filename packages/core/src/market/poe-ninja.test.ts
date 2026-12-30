@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PoeNinjaEconomyService, type FetchLike } from './poe-ninja.js';
+import { normalizeCurrencyToExalted } from './estimator.js';
 import { parsePoE2Item } from '../item-parser/parser.js';
 import { POE2_SAMPLE_ITEMS } from '../item-parser/samples.js';
 
@@ -113,6 +114,87 @@ describe('PoeNinjaEconomyService', () => {
     expect(svc.lookupByName('Mirror of Kalandra')?.divineValue).toBe(900);
     expect(svc.lookupByName('Iron Rune')?.chaosValue).toBe(3);
     expect(svc.searchEntries('runes').length).toBeGreaterThan(0);
+  });
+
+  it('uses the exchange rates of divine-primary and chaos-primary responses', async () => {
+    const load = async (primary: string, rates: Record<string, number>, lines: Record<string, number>) => {
+      const svc = new PoeNinjaEconomyService(async (url) => {
+        // Later categories carry no rates and must not clear the first ones
+        if (url.includes('type=Runes')) return makeRes(true, 200, { core: { primary }, lines: [{ id: 'Rune', primaryValue: 1 }] });
+        if (!url.includes('type=Currency')) return makeRes(false, 404, {});
+        return makeRes(true, 200, {
+          core: { primary, rates },
+          lines: Object.entries(lines).map(([id, primaryValue]) => ({ id, primaryValue })),
+        });
+      });
+      await svc.refresh('Standard');
+      return svc;
+    };
+
+    const divine = await load('divine', { exalted: 400, chaos: 40 }, { 'Exalted Orb': 0.0025, 'Chaos Orb': 0.025 });
+    expect(divine.getSnapshot()).toMatchObject({ divineToExalted: 400, divineToChaos: 40 });
+    expect(normalizeCurrencyToExalted(2, 'divine', divine)).toBe(800);
+    expect(normalizeCurrencyToExalted(10, 'chaos', divine)).toBeCloseTo(100);
+    expect(divine.lookupByName('Exalted Orb')).toMatchObject({ primaryValue: 0.0025, divineValue: 0.0025 });
+
+    const chaos = await load('chaos', { exalted: 10, divine: 0.025 }, { 'Divine Orb': 40, 'Chaos Orb': 1 });
+    expect(chaos.getSnapshot()).toMatchObject({ divineToExalted: 400, divineToChaos: 40 });
+    expect(chaos.lookupByName('Divine Orb')?.divineValue).toBe(1);
+    expect(normalizeCurrencyToExalted(10, 'chaos', chaos)).toBeCloseTo(100);
+  });
+
+  it('never keeps one league\'s prices under another league when a refresh fails', async () => {
+    let online = true;
+    const svc = new PoeNinjaEconomyService(async (url) =>
+      online && url.includes('type=Currency')
+        ? makeRes(true, 200, {
+            core: { primary: 'exalted', rates: { divine: 0.0025 } },
+            lines: [{ id: 'Divine Orb', primaryValue: 400 }],
+          })
+        : makeRes(false, online ? 404 : 503, {}),
+    );
+    expect((await svc.refresh('Old')).error).toBeUndefined();
+
+    online = false;
+    // Same league: live prices stay, with the error
+    expect(await svc.refresh('Old')).toMatchObject({ league: 'Old', source: 'poe.ninja', divineToExalted: 400 });
+    expect(svc.getSnapshot().error).toContain('HTTP 503');
+
+    expect(await svc.refresh('New')).toMatchObject({ league: 'New', source: 'fallback', divineToExalted: 120 });
+    expect(svc.getSnapshot().error).toContain('HTTP 503');
+    expect(svc.lookupByName('Divine Orb')?.source).toBe('fallback');
+  });
+
+  it('keeps the previous prices of a category that failed and reports it', async () => {
+    let failing = '';
+    const svc = new PoeNinjaEconomyService(async (url) => {
+      const type = new URL(url).searchParams.get('type')!;
+      if (type === failing) return makeRes(false, 429, {});
+      if (type === 'Currency') {
+        return makeRes(true, 200, {
+          core: { primary: 'exalted', rates: { divine: 0.0025, chaos: 0.1 } },
+          lines: [{ id: 'Divine Orb', primaryValue: 400 }, { id: 'Chaos Orb', primaryValue: 10 }],
+        });
+      }
+      if (type === 'Runes') return makeRes(true, 200, { lines: [{ id: 'Iron Rune', primaryValue: 3 }] });
+      if (type === 'UniqueJewels') return makeRes(true, 200, { lines: [{ name: 'Jewel', exaltedValue: 7 }] });
+      return makeRes(false, 404, {});
+    });
+    await svc.refresh('Standard');
+
+    failing = 'Currency';
+    const partial = await svc.refresh('Standard');
+    expect(partial).toMatchObject({ source: 'poe.ninja', divineToExalted: 400, divineToChaos: 40 });
+    expect(partial.error).toContain('Currency HTTP 429');
+    expect(normalizeCurrencyToExalted(10, 'chaos', svc)).toBe(100);
+
+    failing = 'UniqueJewels';
+    expect((await svc.refresh('Standard')).error).toContain('UniqueJewels HTTP 429');
+    expect(svc.lookupByName('Jewel')?.exaltedValue).toBe(7);
+
+    // Another league must not inherit them
+    expect((await svc.refresh('Hardcore')).error).toContain('UniqueJewels HTTP 429');
+    expect(svc.lookupByName('Jewel')).toBeUndefined();
   });
 
   it('retains fallback snapshot and reports error gracefully when offline', async () => {

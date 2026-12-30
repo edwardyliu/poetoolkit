@@ -56,7 +56,9 @@ export function registerMarketHandlers(ctx: MainContext): void {
         onlineOnly: req.onlineOnly,
       });
 
-      const activeModFilterCount = req.modFilters.filter((f) => f.enabled).length;
+      // Count only the filters the query really used, so the estimate does not overstate its match
+      const unappliedCount = result.unappliedModIds?.length ?? 0;
+      const activeModFilterCount = req.modFilters.filter((f) => f.enabled).length - unappliedCount;
       const instantPrice = economy.lookupItem(req.item);
       const estimate = estimateItemSellPrice({
         item: req.item,
@@ -72,6 +74,7 @@ export function registerMarketHandlers(ctx: MainContext): void {
         total: result.total,
         listings: result.listings.length,
         activeModFilterCount,
+        unappliedModFilterCount: unappliedCount,
         requiresBrowserAuth: Boolean(result.requiresBrowserAuth),
         error: result.error,
       });

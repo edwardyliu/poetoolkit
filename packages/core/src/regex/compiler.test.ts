@@ -59,6 +59,17 @@ describe('Regex Engine & Stash/Vendor Matching', () => {
     expect(ge125.test('125')).toBe(true);
     expect(ge125.test('210')).toBe(true);
   });
+
+  it('handles thresholds and values of four digits', () => {
+    for (const min of [950, 1000, 1009, 1200, 1999, 2345, 9000]) {
+      const re = new RegExp(`^${buildMinNumberRegex(min, 9999)}$`);
+      for (let n = 0; n <= 9999; n += 1) {
+        if (re.test(String(n)) !== n >= min) expect.fail(`min ${min} is wrong for ${n}`);
+      }
+    }
+    // No extra branch when the stat cannot reach four digits
+    expect(buildMinNumberRegex(100, 299)).toBe('[1-9]\\d\\d');
+  });
 });
 
 describe('Codex Search, ToS Guardrails & Manifest', () => {
