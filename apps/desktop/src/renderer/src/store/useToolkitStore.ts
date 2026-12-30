@@ -477,8 +477,8 @@ function schedulePersistWikiDraft(draft: WikiSearchDraftState): void {
 /**
  * The renderer's single Zustand store (see {@link ToolkitState}).
  *
- * Call `initialize()` once at startup: it hydrates from `getInitialState` and subscribes to
- * every `window.poetoolkit.on*` event. Read state with narrow selectors so components re-render
+ * Call `initialize()` once at startup: it subscribes to every `window.poetoolkit.on*` event and
+ * hydrates from `getInitialState`. Read state with narrow selectors so components re-render
  * only when their slice changes.
  *
  * @example
@@ -570,36 +570,188 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   initialize: shareStartup(async () => {
     if (get().initialized) return;
     const api = window.poetoolkit;
-    // Main can attach to the game or read Client.txt while the snapshot is in flight.
-    // Retain only the latest values and unsubscribe on failure as well as success.
-    let overlay: OverlayStatus | undefined;
-    let zone: string | undefined;
-    let level: CharacterLevelState | undefined;
-    const offOverlay = api.onOverlayStatus(status => { overlay = status; });
-    const offLog = api.onGameLogEvent(event => {
-      if (event.type === 'zone-entered') zone = event.zoneName;
-      if (event.type === 'level-up' && event.isOwnCharacter === true) {
-        const { characterName, className, level: value } = event;
-        level = { characterName, className, level: value, updatedAtMs: Date.now() };
+    // Main can push changes while the snapshot is in flight. Hold them back and apply them on top
+    // of it, so none is lost and the older snapshot cannot overwrite them.
+    let held: Array<() => void> | null = [];
+    const unsubscribe: Array<() => void> = [];
+    const on = <T>(subscribe: (cb: (value: T) => void) => () => void, handle: (value: T) => void) => {
+      unsubscribe.push(
+        subscribe((value) => {
+          if (held) held.push(() => handle(value));
+          else handle(value);
+        }),
+      );
+    };
+
+    on(api.onPluginsChanged, (plugins) => {
+      set((state) => {
+        const isDisabled = (id: string | null) =>
+          id !== null && plugins.some((p) => p.manifest.id === id && !p.enabled);
+        const currentIsDisabledPlugin = state.activeTab !== 'settings' && isDisabled(state.activeTab);
+        const fallbackTab: ToolModuleId = currentIsDisabledPlugin
+          ? ((plugins.find((p) => p.enabled)?.manifest.id as ToolModuleId | undefined) ?? 'settings')
+          : state.activeTab;
+        return {
+          plugins,
+          activeTab: fallbackTab,
+          // A disabled plugin's full-viewport overlay closes with it.
+          ...(isDisabled(state.fullViewportOverlayPluginId) ? { fullViewportOverlayPluginId: null } : {}),
+          // PoB slice: drop transient HUD state so it does not reappear on re-enable.
+          ...(isDisabled(POB_PLUGIN.manifest.id)
+            ? { pobItemDelta: null, pobLevelUpPulse: null }
+            : {}),
+        };
+      });
+    });
+
+    on(api.onOverlayStatus, (overlayStatus) => {
+      set((state) => ({
+        overlayStatus,
+        stashCalibrating: overlayStatus.mode === 'interactive' ? state.stashCalibrating : false,
+        fullViewportOverlayPluginId:
+          overlayStatus.gameAttached && overlayStatus.mode !== 'interactive'
+            ? null
+            : state.fullViewportOverlayPluginId,
+      }));
+    });
+
+    on(api.onGameLogEvent, (ev: GameLogEvent) => {
+      if (ev.type === 'zone-entered') {
+        const shouldClear = selectPluginConfig(get().plugins, REGEX_SEARCH_PLUGIN)
+          .autoClearStashOnZoneLeave;
+        set((state) => ({
+          currentZone: ev.zoneName,
+          activeStashRegex: shouldClear && state.currentZone !== ev.zoneName ? '' : state.activeStashRegex,
+        }));
+      } else if (ev.type === 'level-up' && ev.isOwnCharacter === true) {
+        // Match main's character state. A disabled build plugin cannot identify the player.
+        set({
+          characterLevel: {
+            characterName: ev.characterName,
+            className: ev.className,
+            level: ev.level,
+            updatedAtMs: Date.now(),
+          },
+          pobLevelUpPulse: {
+            level: ev.level,
+            className: ev.className,
+            atMs: Date.now(),
+          },
+        });
       }
     });
-    let snapshot;
-    let defaultParsed;
+
+    on(api.onPobRuntimeStatus, (pobRuntimeStatus) => {
+      set((state) => ({
+        pobRuntimeStatus,
+        // Clear any prior tree-load error when a runtime becomes ready so the UI can load it.
+        pobTreeError: pobRuntimeStatus.ready ? null : state.pobTreeError,
+        // A background install or rollback changes the tree data: reload the graph on next use.
+        pobTreeGraph:
+          state.pobTreeGraph && pobRuntimeStatus.activeVersion &&
+          state.pobTreeGraph.runtimeVersion !== pobRuntimeStatus.activeVersion
+            ? null
+            : state.pobTreeGraph,
+      }));
+    });
+
+    on(api.onPobItemDelta, (pobItemDelta) => {
+      set({ pobItemDelta });
+    });
+
+    on(api.onPobActiveBuildChanged, (payload) => {
+      set((state) => {
+        // While edits are in flight the local (optimistic) doc is newer than this broadcast;
+        // keep it and take only the summary and build list.
+        const keepLocalDoc =
+          pobEditsInFlight > 0 && state.pobActiveBuild?.id === payload.build?.id;
+        return {
+          pobActiveBuild: keepLocalDoc ? state.pobActiveBuild : payload.build,
+          pobActiveSummary: payload.summary,
+          pobBuilds: payload.builds,
+        };
+      });
+      void get().refreshDbStats();
+    });
+
+    on(api.onLeagueSync, (payload) => {
+      set((state) => ({
+        availableLeagues: payload.availableLeagues,
+        leagueDetection: payload.leagueDetection,
+        settings: payload.settings,
+        economy: payload.economy ?? state.economy,
+      }));
+      void get().refreshDbStats();
+    });
+
+    on(api.onStashAccountDetected, (payload) => {
+      set({ settings: payload.settings });
+      get().showToast(`Auto-detected PoE 2 account: ${payload.accountName}`, 'success');
+      void get().syncPublicStash(payload.accountName, false);
+    });
+
+    on(api.onStashSynced, (snapshot) => {
+      set({ stashSnapshot: snapshot });
+      void get().refreshDbStats();
+    });
+
+    on(api.onUpdateStatus, (updateState) => {
+      set({ updateState });
+    });
+
+    on(api.onHotkeyTriggered, (ev) => {
+      if (ev.toastMessage) {
+        get().showToast(ev.toastMessage, 'warn');
+        return;
+      }
+      if (ev.openFullViewportOverlay && ev.activeModule) {
+        const state = get();
+        if (state.fullViewportOverlayPluginId === ev.activeModule) {
+          set({ fullViewportOverlayPluginId: null });
+          if (state.overlayStatus.gameAttached) {
+            void state.dismissOverlayToGame();
+          }
+          return;
+        }
+        set({
+          activeTab: ev.activeModule,
+          fullViewportOverlayPluginId: ev.activeModule,
+          anchorPoint: ev.anchorPoint ?? null,
+        });
+        return;
+      }
+      if (ev.activeModule) {
+        set((state) => {
+          const nextDraft = ev.preferredRegexTarget
+            ? {
+                ...state.regexDraft,
+                target: ev.preferredRegexTarget,
+                ...(ev.preferredRegexTarget === 'vendor'
+                  ? { category: 'vendor-stash' as const }
+                  : {}),
+              }
+            : state.regexDraft;
+          if (ev.preferredRegexTarget) {
+            schedulePersistRegexDraft(nextDraft);
+          }
+          return {
+            activeTab: ev.activeModule!,
+            fullViewportOverlayPluginId: null,
+            anchorPoint: ev.anchorPoint ?? null,
+            ...(ev.capturedItem?.item ? { parsedItemResult: ev.capturedItem } : {}),
+            regexDraft: nextDraft,
+          };
+        });
+      }
+    });
+
+    let initial: Awaited<ReturnType<typeof api.getInitialState>>;
     try {
-      [snapshot, defaultParsed] = await Promise.all([
-        api.getInitialState(),
-        api.parseItemText(POE2_SAMPLE_ITEMS[0].clipboardText),
-      ]);
-    } finally {
-      offOverlay();
-      offLog();
+      initial = await api.getInitialState();
+    } catch (err) {
+      unsubscribe.forEach((off) => off());
+      throw err;
     }
-    const initial = {
-      ...snapshot,
-      overlayStatus: overlay ?? snapshot.overlayStatus,
-      currentZone: zone ?? snapshot.currentZone,
-      characterLevel: level ?? snapshot.characterLevel,
-    };
     setRendererDebugLogging(Boolean(initial.debugLoggingEnabled));
 
     if (initial.debugLoggingEnabled) {
@@ -649,7 +801,6 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
         mergePersistedWikiDraft(initial.persistedDrafts?.wikiSearchDraft),
         selectPluginConfig(initial.plugins, WIKI_LOOKUP_PLUGIN).defaultCategory,
       ),
-      parsedItemResult: defaultParsed,
     });
     logUiAction('renderer:initialized', {
       appVersion: initial.appVersion,
@@ -660,167 +811,17 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
       enabledPlugins: initial.plugins.filter((p) => p.enabled).map((p) => p.manifest.id),
     });
 
-    api.onPluginsChanged((plugins) => {
-      set((state) => {
-        const isDisabled = (id: string | null) =>
-          id !== null && plugins.some((p) => p.manifest.id === id && !p.enabled);
-        const currentIsDisabledPlugin = state.activeTab !== 'settings' && isDisabled(state.activeTab);
-        const fallbackTab: ToolModuleId = currentIsDisabledPlugin
-          ? ((plugins.find((p) => p.enabled)?.manifest.id as ToolModuleId | undefined) ?? 'settings')
-          : state.activeTab;
-        return {
-          plugins,
-          activeTab: fallbackTab,
-          // A disabled plugin's full-viewport overlay closes with it.
-          ...(isDisabled(state.fullViewportOverlayPluginId) ? { fullViewportOverlayPluginId: null } : {}),
-          // PoB slice: drop transient HUD state so it does not reappear on re-enable.
-          ...(isDisabled(POB_PLUGIN.manifest.id)
-            ? { pobItemDelta: null, pobLevelUpPulse: null }
-            : {}),
-        };
-      });
-    });
+    const missed = held;
+    held = null;
+    missed.forEach((apply) => apply());
 
-    api.onOverlayStatus((overlayStatus) => {
-      set((state) => ({
-        overlayStatus,
-        stashCalibrating: overlayStatus.mode === 'interactive' ? state.stashCalibrating : false,
-        fullViewportOverlayPluginId:
-          overlayStatus.gameAttached && overlayStatus.mode !== 'interactive'
-            ? null
-            : state.fullViewportOverlayPluginId,
-      }));
-    });
-
-    api.onGameLogEvent((ev: GameLogEvent) => {
-      if (ev.type === 'zone-entered') {
-        const shouldClear = selectPluginConfig(get().plugins, REGEX_SEARCH_PLUGIN)
-          .autoClearStashOnZoneLeave;
-        set((state) => ({
-          currentZone: ev.zoneName,
-          activeStashRegex: shouldClear && state.currentZone !== ev.zoneName ? '' : state.activeStashRegex,
-        }));
-      } else if (ev.type === 'level-up' && ev.isOwnCharacter === true) {
-        // Match main's character state. A disabled build plugin cannot identify the player.
-        set({
-          characterLevel: {
-            characterName: ev.characterName,
-            className: ev.className,
-            level: ev.level,
-            updatedAtMs: Date.now(),
-          },
-          pobLevelUpPulse: {
-            level: ev.level,
-            className: ev.className,
-            atMs: Date.now(),
-          },
-        });
-      }
-    });
-
-    api.onPobRuntimeStatus((pobRuntimeStatus) => {
-      set((state) => ({
-        pobRuntimeStatus,
-        // Clear any prior tree-load error when a runtime becomes ready so the UI can load it.
-        pobTreeError: pobRuntimeStatus.ready ? null : state.pobTreeError,
-        // A background install or rollback changes the tree data: reload the graph on next use.
-        pobTreeGraph:
-          state.pobTreeGraph && pobRuntimeStatus.activeVersion &&
-          state.pobTreeGraph.runtimeVersion !== pobRuntimeStatus.activeVersion
-            ? null
-            : state.pobTreeGraph,
-      }));
-    });
-
-    api.onPobItemDelta((pobItemDelta) => {
-      set({ pobItemDelta });
-    });
-
-    api.onPobActiveBuildChanged((payload) => {
-      set((state) => {
-        // While edits are in flight the local (optimistic) doc is newer than this broadcast;
-        // keep it and take only the summary and build list.
-        const keepLocalDoc =
-          pobEditsInFlight > 0 && state.pobActiveBuild?.id === payload.build?.id;
-        return {
-          pobActiveBuild: keepLocalDoc ? state.pobActiveBuild : payload.build,
-          pobActiveSummary: payload.summary,
-          pobBuilds: payload.builds,
-        };
-      });
-      void get().refreshDbStats();
-    });
-
-    api.onLeagueSync((payload) => {
-      set((state) => ({
-        availableLeagues: payload.availableLeagues,
-        leagueDetection: payload.leagueDetection,
-        settings: payload.settings,
-        economy: payload.economy ?? state.economy,
-      }));
-      void get().refreshDbStats();
-    });
-
-    api.onStashAccountDetected((payload) => {
-      set({ settings: payload.settings });
-      get().showToast(`Auto-detected PoE 2 account: ${payload.accountName}`, 'success');
-      void get().syncPublicStash(payload.accountName, false);
-    });
-
-    api.onStashSynced((snapshot) => {
-      set({ stashSnapshot: snapshot });
-      void get().refreshDbStats();
-    });
-
-    api.onUpdateStatus((updateState) => {
-      set({ updateState });
-    });
-
-    api.onHotkeyTriggered((ev) => {
-      if (ev.toastMessage) {
-        get().showToast(ev.toastMessage, 'warn');
-        return;
-      }
-      if (ev.openFullViewportOverlay && ev.activeModule) {
-        const state = get();
-        if (state.fullViewportOverlayPluginId === ev.activeModule) {
-          set({ fullViewportOverlayPluginId: null });
-          if (state.overlayStatus.gameAttached) {
-            void state.dismissOverlayToGame();
-          }
-          return;
-        }
-        set({
-          activeTab: ev.activeModule,
-          fullViewportOverlayPluginId: ev.activeModule,
-          anchorPoint: ev.anchorPoint ?? null,
-        });
-        return;
-      }
-      if (ev.activeModule) {
-        set((state) => {
-          const nextDraft = ev.preferredRegexTarget
-            ? {
-                ...state.regexDraft,
-                target: ev.preferredRegexTarget,
-                ...(ev.preferredRegexTarget === 'vendor'
-                  ? { category: 'vendor-stash' as const }
-                  : {}),
-              }
-            : state.regexDraft;
-          if (ev.preferredRegexTarget) {
-            schedulePersistRegexDraft(nextDraft);
-          }
-          return {
-            activeTab: ev.activeModule!,
-            fullViewportOverlayPluginId: null,
-            anchorPoint: ev.anchorPoint ?? null,
-            ...(ev.capturedItem?.item ? { parsedItemResult: ev.capturedItem } : {}),
-            regexDraft: nextDraft,
-          };
-        });
-      }
-    });
+    // Parsing waits for Trade2 data, which can take a while to download, so it must not delay startup.
+    void api
+      .parseItemText(POE2_SAMPLE_ITEMS[0].clipboardText)
+      .then((sample) => {
+        if (!get().parsedItemResult) set({ parsedItemResult: sample });
+      })
+      .catch(() => logUiAction('sampleItem:failed', undefined, 'warn'));
   }),
 
   setActiveTab: (tab) => {

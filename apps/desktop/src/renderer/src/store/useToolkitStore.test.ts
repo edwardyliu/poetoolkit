@@ -12,7 +12,8 @@ function bridge() {
   const handlers = new Map<string, Set<(value: unknown) => void>>();
   const getInitialState = vi.fn(async () => initial);
   const parseItemText = vi.fn(async () => null);
-  const api = new Proxy({ getInitialState, parseItemText }, {
+  const getDatabaseStats = vi.fn(async () => null);
+  const api = new Proxy({ getInitialState, parseItemText, getDatabaseStats }, {
     get(target, key: string) {
       if (!key.startsWith('on')) return Reflect.get(target, key);
       return (cb: (value: unknown) => void) => {
@@ -49,6 +50,50 @@ it('keeps fresh zone and attachment events while loading the initial snapshot', 
   expect(store.getState().currentZone).toBe('Clearfell');
   expect(store.getState().characterLevel).toMatchObject({ characterName: 'Player', level: 42 });
   expect(store.getState().overlayStatus.gameAttached).toBe(true);
+});
+
+it('starts without waiting for the sample item and applies events sent before the snapshot', async () => {
+  const { api, emit } = bridge();
+  api.parseItemText.mockReturnValue(new Promise(() => {}));
+  const initial = store.getInitialState();
+  const loading = store.getState().initialize();
+  emit('onUpdateStatus', { ...initial.updateState, status: 'checking' });
+  emit('onUpdateStatus', { ...initial.updateState, status: 'up-to-date' });
+  emit('onHotkeyTriggered', { action: 'openSettings', activeModule: 'settings' });
+  emit('onLeagueSync', {
+    availableLeagues: ['Hardcore'], leagueDetection: initial.leagueDetection,
+    settings: { ...initial.settings, league: 'Hardcore' },
+  });
+  await loading;
+  expect(store.getState().initialized).toBe(true);
+  expect(store.getState().updateState.status).toBe('up-to-date');
+  expect(store.getState().settings.league).toBe('Hardcore');
+  expect(store.getState().activeTab).toBe('settings');
+});
+
+it('shows the sample item only while nothing was captured, and survives its failure', async () => {
+  const { api, emit } = bridge();
+  const sample = { item: { name: 'Sample' }, matchedStatIds: {} };
+  const captured = { item: { name: 'Captured' }, matchedStatIds: {} };
+  api.parseItemText.mockResolvedValueOnce(sample as never);
+  await store.getState().initialize();
+  await vi.waitFor(() => expect(store.getState().parsedItemResult).toBe(sample));
+
+  store.setState(store.getInitialState(), true);
+  let finish: (value: unknown) => void = () => {};
+  api.parseItemText.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }) as never);
+  await store.getState().initialize();
+  emit('onHotkeyTriggered', { action: 'priceCheck', activeModule: 'price-check', capturedItem: captured });
+  finish(sample);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(store.getState().parsedItemResult).toBe(captured);
+
+  store.setState(store.getInitialState(), true);
+  // Vitest fails the run if this rejection is left unhandled.
+  api.parseItemText.mockRejectedValueOnce(new Error('offline'));
+  await store.getState().initialize();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(store.getState()).toMatchObject({ initialized: true, parsedItemResult: null });
 });
 
 it('preserves the stash search on repeated reports of the same zone', async () => {
