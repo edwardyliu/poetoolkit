@@ -87,6 +87,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Clicking Install & Restart twice starts one installer, and old installers are deleted before the next download.
 - The warning before installing from another repository always names the repository the file came from.
 - macOS releases include the Intel (x64) build again.
+- Exporting a shared PoB build with an oversized item line to a `.build` file no longer freezes the app.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).
