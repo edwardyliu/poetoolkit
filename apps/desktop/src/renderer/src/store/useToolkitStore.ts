@@ -592,7 +592,8 @@ export const useToolkitStore = create<ToolkitState>((set, get) => ({
   toast: null,
 
   showToast: (message, tone = 'info') => {
-    logUiAction('toast', { tone, message }, tone === 'warn' ? 'warn' : 'debug');
+    // The message can name the account or a local path, so it stays out of the log.
+    logUiAction('toast', { tone }, tone === 'warn' ? 'warn' : 'debug');
     if (toastTimer) clearTimeout(toastTimer);
     const id = Date.now();
     set({ toast: { id, message, tone } });

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createBlankPobBuild, createDefaultPluginRegistry } from '@poetoolkit/core';
+import { setRendererDebugLogging } from '../lib/debug-log.js';
 import { useToolkitStore as store } from './useToolkitStore.js';
 
 afterEach(() => {
@@ -277,4 +278,14 @@ it('shows the build chosen last when an earlier choice answers late', async () =
   await Promise.all(late.map(([, pending]) => pending));
   expect(store.getState().pobActiveBuild?.id).toBe('left');
   expect(store.getState().pobBuilds).toEqual([{ id: 'left' }]);
+});
+
+it('logs that a toast was shown without its text, which can name the account', () => {
+  const logDebugAction = vi.fn();
+  vi.stubGlobal('window', { poetoolkit: { logDebugAction } });
+  setRendererDebugLogging(true);
+  store.getState().showToast('Detected account: Jane#1234', 'warn');
+  setRendererDebugLogging(false);
+  expect(store.getState().toast?.message).toBe('Detected account: Jane#1234');
+  expect(logDebugAction).toHaveBeenCalledExactlyOnceWith('UI', 'toast', { tone: 'warn' }, 'warn');
 });
