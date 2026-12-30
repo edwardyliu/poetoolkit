@@ -91,7 +91,7 @@ export function createMainRuntimeState(): MainRuntimeState {
 export interface MainContext {
   /** The plugin registry, already initialized from `settings.plugins`. */
   readonly registry: PluginRegistry;
-  /** Settings store (SQLite `kv_state` with a `settings.json` mirror). */
+  /** Settings store (SQLite `kv_state` with a `poetoolkit-settings.json` mirror). */
   readonly settings: JsonSettingsStore;
   /** The `node:sqlite` store for API caches, stash snapshots, and UI drafts. */
   readonly localDb: LocalSqliteStore;
