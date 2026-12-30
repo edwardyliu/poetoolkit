@@ -364,10 +364,11 @@ async function buildSnapshot(tag, isAllowedPobRuntimePath, existingLock = null) 
     uncompressedBytes: totalRawBytes,
   };
 
-  // The embedded copy carries no build time, so the zip bytes depend only on the file set.
+  // The embedded copy leaves out details of the download, so the same files give the same zip.
+  const { publishedAt: _publishedAt, upstreamArchiveSha256: _archive, ...embedded } = metadata;
   entries.push({
     name: 'metadata.json',
-    data: Buffer.from(`${JSON.stringify(metadata, null, 2)}\n`, 'utf8'),
+    data: Buffer.from(`${JSON.stringify(embedded, null, 2)}\n`, 'utf8'),
   });
 
   const packedZip = buildZipArchive(entries);

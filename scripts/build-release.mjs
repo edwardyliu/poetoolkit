@@ -157,7 +157,8 @@ function main() {
     if (iconsMissing) console.log('  0. npm run icons (generate .ico/.icns/.png from assets/icon.svg)');
     if (!opts.skipCi) console.log('  1. npm run ci');
     console.log('  1b. node scripts/sync-pob-fallback.mjs (bundled PoB runtime from resources/pob-fallback.lock.json)');
-    console.log('  1c. npm ci in scripts/release-tools (electron-builder at its locked version)');
+    console.log('  1c. node scripts/pob-runtime-report.mjs --smoke-only (the bundled runtime starts and calculates)');
+    console.log('  1d. npm ci in scripts/release-tools (electron-builder at its locked version)');
     console.log(`  2. node ${builderArgs.join(' ')}`);
     console.log('  3. Generate release/SHA256SUMS.txt');
     return;
@@ -174,6 +175,8 @@ function main() {
   // The bundled PoB runtime is a generated artifact pinned by resources/pob-fallback.lock.json
   // (not committed); build it and verify it against the lock before packaging.
   runStep('Generating bundled PoB runtime snapshot', 'node', ['scripts/sync-pob-fallback.mjs']);
+  // The app trusts this bundle without testing it again, so a release must not ship one that cannot calculate.
+  runStep('Testing the bundled PoB runtime', 'node', ['scripts/pob-runtime-report.mjs', '--smoke-only']);
 
   // Packaging tools have their own lockfile, so a release never runs code that was not reviewed here.
   // None of them needs an install script.
@@ -181,6 +184,12 @@ function main() {
 
   writeBuilderConfig();
   runStep(`Packaging standalone ${target} executable(s)`, 'node', builderArgs);
+  if (target === 'mac') {
+    for (const dir of ['mac', 'mac-arm64']) {
+      const app = path.join(RELEASE_DIR, dir, 'PoEToolkit.app');
+      runStep(`Checking the signature of ${dir}/PoEToolkit.app`, 'codesign', ['--verify', '--deep', '--strict', app]);
+    }
+  }
 
   const checksums = generateChecksums();
   if (checksums.length === 0) throw new Error('No packaged binaries found in release/');

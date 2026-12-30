@@ -92,6 +92,10 @@ linux:
         - x64
 mac:
   icon: build/icon.icns
+  # No Apple Developer ID yet. An ad-hoc signature is still needed: without one macOS calls the app damaged.
+  # Remove both lines once releases are signed and notarized.
+  identity: "-"
+  hardenedRuntime: false
   category: public.app-category.utilities
   artifactName: "${productName}-${version}-mac-${arch}.${ext}"
   target:

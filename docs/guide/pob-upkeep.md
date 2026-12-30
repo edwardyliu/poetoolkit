@@ -31,11 +31,12 @@ set.
 - `npm run pob:bundle` builds `resources/pob-fallback.zip` from the lock (a no-op when it is
   current) and fails if the downloaded content no longer matches the pinned hash. Run it once for
   local `npm run dev` sessions that need the offline runtime; release builds
-  (`scripts/build-release.mjs`) run it before packaging.
+  (`scripts/build-release.mjs`) run it before packaging, then stop unless the runtime starts and
+  passes the smoke calculation.
 - `node scripts/sync-pob-fallback.mjs --latest` (or `--tag vX.Y.Z`) re-pins the lock. Re-pin the
   same tag after changing the runtime file allowlist on purpose.
-- Builds of the same lock are byte-identical, so an app update only re-extracts the bundled
-  runtime when its content actually changed.
+- Builds of the same lock with the same Node.js version are byte-identical, so an app update
+  normally re-extracts the bundled runtime only when its content changed.
 
 ## When something needs attention
 

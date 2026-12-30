@@ -11,10 +11,11 @@
  *
  * Writes JSON (`--out`) and Markdown (`--md`, used as the CI pull request body). Exit code 0 when
  * the smoke check passes and the latest tree's artwork resolves (`ok` or `degraded`), 1 otherwise.
+ * With `--smoke-only`, used by release builds, only the smoke check decides the exit code.
  *
  * Usage:
  *   npm run build   # core, native-os, and desktop (for out/main/pob-worker.js)
- *   node scripts/pob-runtime-report.mjs [--zip resources/pob-fallback.zip] [--out report.json] [--md report.md]
+ *   node scripts/pob-runtime-report.mjs [--zip resources/pob-fallback.zip] [--out report.json] [--md report.md] [--smoke-only]
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -159,7 +160,8 @@ async function main() {
     if (outMd) fs.writeFileSync(path.resolve(ROOT, outMd), `${markdown}\n`);
     console.log(markdown);
     console.log(`\nsummaryStatus=${summaryStatus}`);
-    process.exitCode = passed ? 0 : 1;
+    const accepted = process.argv.includes('--smoke-only') ? Boolean(smoke.ok) : passed;
+    process.exitCode = accepted ? 0 : 1;
   } finally {
     await worker.terminate();
     fs.rmSync(runtimeDir, { recursive: true, force: true });
