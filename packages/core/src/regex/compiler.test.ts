@@ -7,6 +7,7 @@ import {
 import {
   DEFAULT_STARTER_REGEX_PRESETS,
   detectPoE2VendorNpcFromLogLine,
+  isPoE2TownZone,
   isPoE2VendorHubZone,
 } from './vendor.js';
 import { searchCodex } from '../codex/catalog.js';
@@ -157,6 +158,11 @@ describe('Codex Search, ToS Guardrails & Manifest', () => {
     expect(isPoE2VendorHubZone('Ogham Manor')).toBe(false);
     expect(isPoE2VendorHubZone('')).toBe(false);
     expect(isPoE2VendorHubZone(null)).toBe(false);
+    expect(isPoE2VendorHubZone('Vastiri Outskirts')).toBe(false);
+    expect(isPoE2VendorHubZone('The Trial of the Sekhemas')).toBe(true);
+    expect(isPoE2TownZone('The Trial of the Sekhemas')).toBe(false);
+    expect(isPoE2TownZone('The Khari Bazaar')).toBe(true);
+    expect(isPoE2TownZone(null)).toBe(false);
 
     expect(
       detectPoE2VendorNpcFromLogLine(
