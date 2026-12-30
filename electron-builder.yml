@@ -75,6 +75,7 @@ portable:
   artifactName: "${productName}-Portable-${version}-${arch}.${ext}"
 linux:
   icon: build/icons
+  executableName: poetoolkit
   category: Utility
   desktop:
     entry:

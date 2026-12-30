@@ -41,6 +41,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 - The app updater refuses an installer whose checksum is missing, keeps the checksum when an update check runs during a download, checks the file again before starting it, asks before installing from an unofficial repository, stays open when the installer cannot start, and restarts after a silent install.
+- Beta updates are ordered by number, so `beta.10` counts as newer than `beta.9`.
+- Linux packages build again; the executable is now named `poetoolkit`.
 - A failed update check no longer postpones the next automatic check by four hours.
 - Releases are built with a locked `electron-builder`, publish only after every platform's checksums are verified, must match the app version, and mark tags such as `v1.1.0-beta.1` as prereleases.
 - The daily PoB sync no longer overwrites fixes that someone pushed to its pull request branch.

@@ -81,10 +81,23 @@ export function compareSemver(a: string, b: string): -1 | 0 | 1 {
   // Release build (`1.0.0`) ranks newer than prerelease (`1.0.0-beta.1`)
   if (!pa.prerelease && pb.prerelease) return 1;
   if (pa.prerelease && !pb.prerelease) return -1;
-  if (pa.prerelease && pb.prerelease && pa.prerelease !== pb.prerelease) {
-    return pa.prerelease > pb.prerelease ? 1 : -1;
-  }
+  return comparePrerelease(pa.prerelease ?? '', pb.prerelease ?? '');
+}
 
+/** Semver precedence: numeric identifiers compare as numbers and rank below alphanumeric ones. */
+function comparePrerelease(a: string, b: string): -1 | 0 | 1 {
+  const as = a.split('.');
+  const bs = b.split('.');
+  for (let i = 0; i < Math.max(as.length, bs.length); i++) {
+    const [x, y] = [as[i], bs[i]];
+    if (x === y) continue;
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const xNumeric = /^\d+$/.test(x);
+    const yNumeric = /^\d+$/.test(y);
+    if (xNumeric !== yNumeric) return xNumeric ? -1 : 1;
+    return (xNumeric ? Number(x) > Number(y) : x > y) ? 1 : -1;
+  }
   return 0;
 }
 
