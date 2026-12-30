@@ -267,7 +267,7 @@ Everything lives in `<userData>/poetoolkit.sqlite`, managed by {js:obj}`LocalSql
   coverage thresholds, and bundles the app with `electron-vite`.
 - `npm run smoke` — launches the built Electron app headlessly on Windows and checks SQLite,
   native addons, plugin bootstrapping, and zero renderer errors.
-- `npm run dist:*` — packages installers with `electron-builder` and writes `SHA256SUMS.txt`.
+- `npm run dist:*` — packages installers with the `electron-builder` version locked in `scripts/release-tools` and writes `SHA256SUMS.txt`.
 - `npm run docs` — extracts the TypeScript API with TypeDoc and builds this site with Sphinx in
   strict mode (`-W`). `.github/workflows/docs.yml` runs it on every push and pull request and
   deploys `main` to GitHub Pages.
