@@ -41,7 +41,8 @@ export function runZeroFrictionStartupAutomation(
 
   const updateCfg = settings.get().updates;
   if (updateCfg.autoCheckOnStartup && !localDb.getCachedApi('updater:lastCheck')) {
-    void ctx.services.updater.checkForUpdates().then(() => {
+    void ctx.services.updater.checkForUpdates().then((res) => {
+      if (res.status === 'error') return;
       localDb.setCachedApi(
         'updater:lastCheck',
         'updater',

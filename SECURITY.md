@@ -34,7 +34,7 @@ PoEToolkit enforces the following defensive boundaries by design:
 - **Verified Auto-Updates**:
   - Update downloads strictly require `https:` URLs hosted on official `github.com` or `*.githubusercontent.com` domains
   - Download target filenames are sanitized with path-traversal containment checks
-  - Downloaded binaries are verified against `SHA256SUMS.txt` before execution
+  - Downloaded binaries are verified against `SHA256SUMS.txt` before execution. This catches damaged downloads. It does **not** prove who made the release, because the checksums come from the same release, and the Windows and macOS builds are not signed by a verified publisher
 - **Path of Building Runtime** (the `pob` plugin runs upstream Lua code, not only data):
   - The app includes a pinned copy whose SHA-256 is checked before it is extracted. Newer versions come from the latest GitHub release of the repository set as the plugin's `upstreamRepo` (default `PathOfBuildingCommunity/PathOfBuilding-PoE2`). Updates install only when you ask, unless you turn on automatic installs
   - Downloads require `https:` and official GitHub hosts. Extracted files are checked against the SHA-1 list in the release's own `manifest.xml`. This catches damaged or incomplete downloads. It does **not** prove who made the release, because the list comes from the same archive. Only set `upstreamRepo` to a repository you trust

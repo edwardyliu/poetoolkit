@@ -23,6 +23,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const RELEASE_DIR = path.join(ROOT_DIR, 'release');
+const RELEASE_TOOLS_DIR = path.join(ROOT_DIR, 'scripts', 'release-tools');
+// Relative, because runStep uses a shell on Windows and the repository path may contain spaces.
+const BUILDER_CONFIG = 'scripts/release-tools/node_modules/electron-builder.generated.json';
 
 const ARTIFACT_EXTENSIONS = ['.exe', '.appimage', '.dmg', '.zip', '.tar.gz'];
 
@@ -42,6 +45,8 @@ function parseArgs(argv) {
       args.dryRun = true;
     } else if (token === '--portable-only') {
       args.portableOnly = true;
+    } else {
+      throw new Error(`Unknown argument: ${token}`);
     }
   }
   return args;
@@ -80,6 +85,18 @@ function sha256File(filePath) {
   return hash.digest('hex').toLowerCase();
 }
 
+/**
+ * Extends electron-builder.yml with the Electron checksums from the locked npm package. Without them the
+ * packaged runtime is only compared with a checksum file from the same download.
+ */
+function writeBuilderConfig() {
+  const checksums = JSON.parse(
+    fs.readFileSync(path.join(ROOT_DIR, 'node_modules', 'electron', 'checksums.json'), 'utf8'),
+  );
+  const config = { extends: path.join(ROOT_DIR, 'electron-builder.yml'), electronDownload: { checksums } };
+  fs.writeFileSync(path.join(ROOT_DIR, BUILDER_CONFIG), JSON.stringify(config), 'utf8');
+}
+
 function generateChecksums() {
   if (!fs.existsSync(RELEASE_DIR)) return [];
   const entries = fs.readdirSync(RELEASE_DIR);
@@ -113,15 +130,15 @@ function main() {
   const opts = parseArgs(process.argv.slice(2));
   const target = resolvePlatformTarget(opts.target);
 
-  const builderArgs = ['--yes', 'electron-builder'];
+  const builderArgs = [path.join('scripts', 'release-tools', 'node_modules', 'electron-builder', 'cli.js')];
   if (target === 'win') {
-    builderArgs.push('--win', ...(opts.portableOnly ? ['portable'] : ['nsis', 'portable']));
-  } else if (target === 'linux') {
-    builderArgs.push('--linux', 'AppImage', 'tar.gz');
-  } else if (target === 'mac') {
-    builderArgs.push('--mac', 'dmg', 'zip');
+    builderArgs.push('--win', ...(opts.portableOnly ? ['portable:x64'] : []));
+  } else {
+    builderArgs.push(`--${target}`);
   }
-  builderArgs.push('--config', 'electron-builder.yml');
+  // Naming targets here would drop the arch lists in electron-builder.yml and build for this machine only.
+  // Never publish from here: release.yml verifies every platform's files before it creates the release.
+  builderArgs.push('--config', BUILDER_CONFIG, '--publish', 'never');
 
   console.log(`PoEToolkit Release Builder`);
   console.log(`  Target OS : ${target}`);
@@ -140,7 +157,9 @@ function main() {
     if (iconsMissing) console.log('  0. npm run icons (generate .ico/.icns/.png from assets/icon.svg)');
     if (!opts.skipCi) console.log('  1. npm run ci');
     console.log('  1b. node scripts/sync-pob-fallback.mjs (bundled PoB runtime from resources/pob-fallback.lock.json)');
-    console.log(`  2. npx ${builderArgs.join(' ')}`);
+    console.log('  1c. node scripts/pob-runtime-report.mjs --smoke-only (the bundled runtime starts and calculates)');
+    console.log('  1d. npm ci in scripts/release-tools (electron-builder at its locked version)');
+    console.log(`  2. node ${builderArgs.join(' ')}`);
     console.log('  3. Generate release/SHA256SUMS.txt');
     return;
   }
@@ -156,19 +175,29 @@ function main() {
   // The bundled PoB runtime is a generated artifact pinned by resources/pob-fallback.lock.json
   // (not committed); build it and verify it against the lock before packaging.
   runStep('Generating bundled PoB runtime snapshot', 'node', ['scripts/sync-pob-fallback.mjs']);
+  // The app trusts this bundle without testing it again, so a release must not ship one that cannot calculate.
+  runStep('Testing the bundled PoB runtime', 'node', ['scripts/pob-runtime-report.mjs', '--smoke-only']);
 
-  runStep(`Packaging standalone ${target} executable(s)`, 'npx', builderArgs);
+  // Packaging tools have their own lockfile, so a release never runs code that was not reviewed here.
+  // None of them needs an install script.
+  runStep('Installing locked packaging tools', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], RELEASE_TOOLS_DIR);
+
+  writeBuilderConfig();
+  runStep(`Packaging standalone ${target} executable(s)`, 'node', builderArgs);
+  if (target === 'mac') {
+    for (const dir of ['mac', 'mac-arm64']) {
+      const app = path.join(RELEASE_DIR, dir, 'PoEToolkit.app');
+      runStep(`Checking the signature of ${dir}/PoEToolkit.app`, 'codesign', ['--verify', '--deep', '--strict', app]);
+    }
+  }
 
   const checksums = generateChecksums();
+  if (checksums.length === 0) throw new Error('No packaged binaries found in release/');
   console.log('\n==> Built Artifacts & SHA-256 Checksums');
-  if (checksums.length === 0) {
-    console.log('    (No packaged binaries found in release/)');
-  } else {
-    for (const row of checksums) {
-      console.log(`    - ${row.name} (${row.sizeMb} MB)  sha256:${row.sha256.slice(0, 16)}...`);
-    }
-    console.log(`    Wrote ${path.join(RELEASE_DIR, 'SHA256SUMS.txt')}`);
+  for (const row of checksums) {
+    console.log(`    - ${row.name} (${row.sizeMb} MB)  sha256:${row.sha256.slice(0, 16)}...`);
   }
+  console.log(`    Wrote ${path.join(RELEASE_DIR, 'SHA256SUMS.txt')}`);
 }
 
 try {

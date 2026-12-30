@@ -6,6 +6,9 @@
  */
 import type { FetchLike } from '../market/poe-ninja.js';
 
+/** How long one update request may take before the check gives up. */
+const CHECK_TIMEOUT_MS = 20_000;
+
 /** Stage of the auto-update flow shown in Settings and the HUD pill. */
 export type UpdateStatusKind =
   | 'idle'
@@ -81,10 +84,23 @@ export function compareSemver(a: string, b: string): -1 | 0 | 1 {
   // Release build (`1.0.0`) ranks newer than prerelease (`1.0.0-beta.1`)
   if (!pa.prerelease && pb.prerelease) return 1;
   if (pa.prerelease && !pb.prerelease) return -1;
-  if (pa.prerelease && pb.prerelease && pa.prerelease !== pb.prerelease) {
-    return pa.prerelease > pb.prerelease ? 1 : -1;
-  }
+  return comparePrerelease(pa.prerelease ?? '', pb.prerelease ?? '');
+}
 
+/** Semver precedence: numeric identifiers compare as numbers and rank below alphanumeric ones. */
+function comparePrerelease(a: string, b: string): -1 | 0 | 1 {
+  const as = a.split('.');
+  const bs = b.split('.');
+  for (let i = 0; i < Math.max(as.length, bs.length); i++) {
+    const [x, y] = [as[i], bs[i]];
+    if (x === y) continue;
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const xNumeric = /^\d+$/.test(x);
+    const yNumeric = /^\d+$/.test(y);
+    if (xNumeric !== yNumeric) return xNumeric ? -1 : 1;
+    return (xNumeric ? Number(x) > Number(y) : x > y) ? 1 : -1;
+  }
   return 0;
 }
 
@@ -104,6 +120,7 @@ export function parseSha256Sums(text: string): Record<string, string> {
 
 /**
  * Selects the best standalone installer/binary asset from a GitHub Release for the current OS & CPU arch.
+ * Returns `null` when a macOS release only has files named for another CPU arch.
  */
 export function selectReleaseAssetForPlatform(
   assets: GitHubReleaseAsset[],
@@ -125,7 +142,11 @@ export function selectReleaseAssetForPlatform(
   }
 
   if (platform === 'darwin') {
-    const macAssets = cleanAssets.filter((a) => /\.(dmg|zip)$/i.test(a.name));
+    const otherArches = ['x64', 'arm64'].filter((name) => name !== lowerArch);
+    const macAssets = cleanAssets.filter(
+      (a) =>
+        /\.(dmg|zip)$/i.test(a.name) && !otherArches.some((name) => a.name.toLowerCase().includes(name)),
+    );
     const archMatch = macAssets.find(
       (a) => a.name.toLowerCase().includes(lowerArch) && a.name.toLowerCase().endsWith('.dmg'),
     );
@@ -152,7 +173,7 @@ export class GitHubReleaseUpdater {
 
   /**
    * Checks the latest GitHub release of `githubRepo` against `currentVersion` and picks the asset
-   * for this platform/architecture (plus its SHA-256 from `SHA256SUMS.txt` when published).
+   * for this platform/architecture (plus its SHA-256 from `SHA256SUMS.txt`, without which the app refuses to download it).
    *
    * Never throws: network and validation failures are returned as `status: 'error'`.
    *
@@ -185,6 +206,7 @@ export class GitHubReleaseUpdater {
           Accept: 'application/vnd.github+json',
           'User-Agent': `poetoolkit/${options.currentVersion}`,
         },
+        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
       });
 
       if (res.status === 404) {
@@ -242,13 +264,14 @@ export class GitHubReleaseUpdater {
         try {
           const sumRes = await this.fetcher(checksumAsset.browser_download_url, {
             headers: { 'User-Agent': `poetoolkit/${options.currentVersion}` },
+            signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
           });
           if (sumRes.ok) {
             const sums = parseSha256Sums(await sumRes.text());
             expectedSha256 = sums[selectedAsset.name.toLowerCase()];
           }
         } catch {
-          // Optional checksum lookup failure is non-fatal
+          // Without a checksum the update is still reported, but the app refuses to download it
         }
       }
 
@@ -268,12 +291,17 @@ export class GitHubReleaseUpdater {
         detail: `New release v${latestClean} is available.`,
       };
     } catch (err) {
+      const timedOut = err instanceof Error && err.name === 'TimeoutError';
       return {
         status: 'error',
         currentVersion: options.currentVersion,
         githubRepo: repo,
         checkedAtMs,
-        error: err instanceof Error ? err.message : 'Unable to reach GitHub Releases.',
+        error: timedOut
+          ? 'GitHub did not answer in time. Try again later.'
+          : err instanceof Error
+            ? err.message
+            : 'Unable to reach GitHub Releases.',
       };
     }
   }

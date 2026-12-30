@@ -792,17 +792,20 @@ export function SettingsPanel() {
                             onClick={() =>
                               void window.poetoolkit.openExternalUrl(updateState.releaseUrl!)
                             }
-                            className="rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:text-white"
+                            className="inline-flex items-center gap-1 rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:text-white"
                           >
                             <ExternalLink className="h-3 w-3" />
+                            {!updateState.assetUrl && 'Download from release page'}
                           </button>
                         )}
-                        <button
-                          onClick={() => void downloadUpdate()}
-                          className="rounded-md bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-obsidian-950 hover:bg-emerald-400"
-                        >
-                          Download
-                        </button>
+                        {updateState.assetUrl && (
+                          <button
+                            onClick={() => void downloadUpdate()}
+                            className="rounded-md bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-obsidian-950 hover:bg-emerald-400"
+                          >
+                            Download
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
@@ -843,7 +846,18 @@ export function SettingsPanel() {
                   )}
 
                   {updateState.status === 'error' && updateState.error && (
-                    <div className="text-[10px] text-amber-300">{updateState.error}</div>
+                    <div className="text-[10px] text-amber-300">
+                      {updateState.error}{' '}
+                      {updateState.releaseUrl && (
+                        <button
+                          type="button"
+                          className="underline"
+                          onClick={() => void window.poetoolkit.openExternalUrl(updateState.releaseUrl!)}
+                        >
+                          Open release page
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
 
