@@ -4,9 +4,8 @@
  *
  * @module
  */
-import { splitItemLines } from './lines.js';
+import { parseAdvancedModHeader, parseRequiresLine, splitItemLines, type AdvancedModHeader } from './lines.js';
 import type {
-  AffixType,
   DefenceMetrics,
   ItemRarity,
   ItemRequirements,
@@ -20,21 +19,20 @@ import type {
 
 const SECTION_DIVIDER = '--------';
 
-const KNOWN_RARITIES: Record<string, ItemRarity> = {
-  normal: 'Normal',
-  magic: 'Magic',
-  rare: 'Rare',
-  unique: 'Unique',
-  currency: 'Currency',
-  gem: 'Gem',
-  quest: 'Quest',
-};
+const KNOWN_RARITIES = new Map<string, ItemRarity>([
+  ['normal', 'Normal'],
+  ['magic', 'Magic'],
+  ['rare', 'Rare'],
+  ['unique', 'Unique'],
+  ['currency', 'Currency'],
+  ['gem', 'Gem'],
+  ['quest', 'Quest'],
+]);
 
-const ADVANCED_MOD_HEADER_RE =
-  /^\{\s*(Prefix|Suffix|Implicit|Enchant|Rune|Corrupted Implicit|Master Crafted)?\s*Modifier(?:\s+"([^"]+)")?(?:\s*\(Tier:\s*(\d+)\))?(?:\s*[—–-]\s*(.+?))?\s*\}$/i;
-
-const RANGE_PAIR_RE = /(?<!\d)([+-]?\d+(?:\.\d+)?)\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)/g;
+const RANGE_PAIR_RE =
+  /(?<!\d)([+-]?\d+(?:\.\d+)?)\(([+-]?\d+(?:\.\d+)?)-([+-]?\d+(?:\.\d+)?)\)/g;
 const SIMPLE_NUMBER_RE = /[+-]?\d+(?:\.\d+)?/g;
+const ELEMENTAL_DAMAGE_RE = /^(?:Elemental|Fire|Cold|Lightning) Damage:/;
 
 function normalizeLineEndings(input: string): string {
   return splitItemLines(input).join('\n').trim();
@@ -52,18 +50,7 @@ function parseFirstNumber(line: string): number | undefined {
   return Number(match[0]);
 }
 
-function parseAffixType(raw?: string): AffixType {
-  if (!raw) return 'unknown';
-  const lower = raw.toLowerCase();
-  if (lower.includes('prefix')) return 'prefix';
-  if (lower.includes('suffix')) return 'suffix';
-  if (lower.includes('implicit')) return 'implicit';
-  if (lower.includes('enchant')) return 'enchant';
-  if (lower.includes('rune')) return 'rune';
-  return 'unknown';
-}
-
-function detectModOrigin(line: string, headerAffixType?: AffixType): {
+function detectModOrigin(line: string, header?: AdvancedModHeader): {
   cleanLine: string;
   origin: ModOrigin;
 } {
@@ -87,10 +74,11 @@ function detectModOrigin(line: string, headerAffixType?: AffixType): {
     }
   }
 
-  if (origin === 'explicit' && headerAffixType) {
-    if (headerAffixType === 'implicit') origin = 'implicit';
-    else if (headerAffixType === 'enchant') origin = 'enchant';
-    else if (headerAffixType === 'rune') origin = 'rune';
+  if (origin === 'explicit' && header) {
+    if (header.affixType === 'implicit') origin = 'implicit';
+    else if (header.affixType === 'enchant') origin = 'enchant';
+    else if (header.affixType === 'rune') origin = 'rune';
+    else if (header.origin) origin = header.origin;
   }
 
   return { cleanLine, origin };
@@ -148,6 +136,7 @@ function isMetadataOnlySection(lines: string[]): boolean {
   return (
     first.startsWith('Item Class:') ||
     first.startsWith('Requirements:') ||
+    parseRequiresLine(first) !== null ||
     first.startsWith('Sockets:') ||
     first.startsWith('Item Level:') ||
     first.startsWith('Area Level:') ||
@@ -161,7 +150,7 @@ function isMetadataOnlySection(lines: string[]): boolean {
     first.startsWith('Block chance:') ||
     first.startsWith('Spirit:') ||
     first.startsWith('Physical Damage:') ||
-    first.startsWith('Elemental Damage:') ||
+    ELEMENTAL_DAMAGE_RE.test(first) ||
     first.startsWith('Chaos Damage:') ||
     first.startsWith('Critical Hit Chance:') ||
     first.startsWith('Attacks per Second:') ||
@@ -281,7 +270,7 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
       itemClass = line.slice('Item Class:'.length).trim();
     } else if (line.startsWith('Rarity:')) {
       const rarityRaw = line.slice('Rarity:'.length).trim().toLowerCase();
-      rarity = KNOWN_RARITIES[rarityRaw] ?? 'Unknown';
+      rarity = KNOWN_RARITIES.get(rarityRaw) ?? 'Unknown';
     } else {
       titleLines.push(line);
     }
@@ -359,7 +348,10 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
     // Parse metadata / properties sections
     if (isMetadataOnlySection(section)) {
       for (const line of section) {
-        if (line.startsWith('Item Level:')) {
+        const requires = parseRequiresLine(line);
+        if (requires) {
+          Object.assign(requirements, requires);
+        } else if (line.startsWith('Item Level:')) {
           itemLevel = parseFirstNumber(line);
         } else if (line.startsWith('Area Level:')) {
           areaLevel = parseFirstNumber(line);
@@ -386,7 +378,7 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
             weapon.physicalMin = range[0];
             weapon.physicalMax = range[1];
           }
-        } else if (line.startsWith('Elemental Damage:')) {
+        } else if (ELEMENTAL_DAMAGE_RE.test(line)) {
           // May contain multiple ranges separated by commas: "12-30 (augmented), 8-15 (augmented)"
           const allRanges = [...line.matchAll(/(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/g)];
           if (allRanges.length > 0) {
@@ -396,8 +388,8 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
               minSum += Number(m[1]);
               maxSum += Number(m[2]);
             }
-            weapon.elementalMin = minSum;
-            weapon.elementalMax = maxSum;
+            weapon.elementalMin = (weapon.elementalMin ?? 0) + minSum;
+            weapon.elementalMax = (weapon.elementalMax ?? 0) + maxSum;
           }
         } else if (line.startsWith('Chaos Damage:')) {
           const range = parseDamageRange(line);
@@ -448,7 +440,7 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
       i === rawSections.length - 1 &&
       !section.some(
         (l) =>
-          ADVANCED_MOD_HEADER_RE.test(l) ||
+          parseAdvancedModHeader(l) !== null ||
           /\d/.test(l) ||
           /\((implicit|enchant|rune|fractured|desecrated|crafted)\)/i.test(l),
       );
@@ -460,20 +452,13 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
     // Skip currency / gem description text on Currency/Gem items unless it has explicit mod headers
     if (
       (rarity === 'Currency' || rarity === 'Gem') &&
-      !section.some((l) => ADVANCED_MOD_HEADER_RE.test(l))
+      !section.some((l) => parseAdvancedModHeader(l) !== null)
     ) {
       continue;
     }
 
     // Parse modifier lines (supporting both Ctrl+Alt+C advanced blocks and plain Ctrl+C lines)
-    let pendingHeader:
-      | {
-          affixType: AffixType;
-          affixName?: string;
-          tier?: number;
-          tags: string[];
-        }
-      | undefined;
+    let pendingHeader: AdvancedModHeader | undefined;
 
     for (const line of section) {
       // Skip explanatory reminder lines in parentheses, e.g. "(Augmented values...)"
@@ -481,23 +466,14 @@ export function parsePoE2Item(rawInput: string): ParsedItem | null {
         continue;
       }
 
-      const headerMatch = line.match(ADVANCED_MOD_HEADER_RE);
-      if (headerMatch) {
+      const header = parseAdvancedModHeader(line);
+      if (header) {
         isAdvancedCopy = true;
-        const affixType = parseAffixType(headerMatch[1]);
-        const affixName = headerMatch[2]?.trim();
-        const tier = headerMatch[3] ? Number(headerMatch[3]) : undefined;
-        const tags = headerMatch[4]
-          ? headerMatch[4]
-              .split(',')
-              .map((t) => t.trim())
-              .filter(Boolean)
-          : [];
-        pendingHeader = { affixType, affixName, tier, tags };
+        pendingHeader = header;
         continue;
       }
 
-      const { cleanLine, origin } = detectModOrigin(line, pendingHeader?.affixType);
+      const { cleanLine, origin } = detectModOrigin(line, pendingHeader);
       if (RANGE_PAIR_RE.test(cleanLine)) {
         isAdvancedCopy = true;
       }

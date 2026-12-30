@@ -198,4 +198,72 @@ Fires a charged arrow that chains lightning.`;
     expect(parsePoE2Item('Hello world from browser')).toBeNull();
     expect(isPoEItemClipboard('')).toBe(false);
   });
+
+  it('reads headers of unique, fractured, desecrated, crafted, and enhancement modifiers', () => {
+    const parsed = parsePoE2Item(`Item Class: Rings
+Rarity: Rare
+Dread Band
+Ruby Ring
+--------
+{ Corruption Enhancement — Attribute }
++10 to Strength
+--------
+{ Implicit Modifier — Fire }
++25(20-30)% to Fire Resistance
+{ Unique Modifier — Life }
++50 to maximum Life
+{ Fractured Prefix Modifier "Hale" (Tier: 3) — Life }
++60(50-69) to maximum Life
+{ Desecrated Suffix Modifier "of Doom" (Tier: 1) }
++5 to Dexterity
+{ Master Crafted Suffix Modifier "of Craft" (Rank: 2) — Mana, Attack }
++7 to Intelligence
+{crafted}+8 to Modifier}`)!;
+    expect(parsed.mods.map((m) => [m.rawText, m.affixType, m.origin, m.affixName, m.tier])).toEqual([
+      ['+10 to Strength', 'enchant', 'enchant', undefined, undefined],
+      ['+25(20-30)% to Fire Resistance', 'implicit', 'implicit', undefined, undefined],
+      ['+50 to maximum Life', 'unknown', 'explicit', undefined, undefined],
+      ['+60(50-69) to maximum Life', 'prefix', 'fractured', 'Hale', 3],
+      ['+5 to Dexterity', 'suffix', 'desecrated', 'of Doom', 1],
+      ['+7 to Intelligence', 'suffix', 'crafted', 'of Craft', undefined],
+      ['{crafted}+8 to Modifier}', 'suffix', 'crafted', 'of Craft', undefined],
+    ]);
+    expect(parsed.mods[5].tags).toEqual(['Mana', 'Attack']);
+  });
+
+  it('reads one-line requirements and adds single-element damage to the DPS', () => {
+    const parsed = parsePoE2Item(`Item Class: Bows
+Rarity: Rare
+Doom Volley
+Dualstring Bow
+--------
+Physical Damage: 40-100
+Fire Damage: 10-20 (augmented)
+Cold Damage: 1-3
+Elemental Damage: 2-4 (augmented)
+Attacks per Second: 1.20
+--------
+Requires: Level 65, 160 (unmet) Dex, 40 Str
+--------
+Item Level: 80`)!;
+    expect(parsed.requirements).toEqual({ level: 65, dex: 160, str: 40 });
+    expect(parsed.mods).toEqual([]);
+    expect(parsed.weapon).toMatchObject({ elementalMin: 13, elementalMax: 27, elementalDps: 24, totalDps: 108 });
+  });
+
+  it('parses negative roll ranges', () => {
+    const parsed = parsePoE2Item(
+      'Item Class: Rings\nRarity: Rare\nA\nGold Ring\n--------\n-12(-15--10)% to Fire Resistance',
+    )!;
+    expect(parsed.mods[0]).toMatchObject({
+      displayText: '-12% to Fire Resistance',
+      template: '#% to Fire Resistance',
+      values: [{ value: -12, min: -15, max: -10 }],
+    });
+  });
+
+  it('does not look up a rarity on the object prototype', () => {
+    const parsed = parsePoE2Item('Item Class: Rings\nRarity: constructor\nA\nGold Ring\n--------\nCorrupted')!;
+    expect(parsed.rarity).toBe('Unknown');
+  });
 });
