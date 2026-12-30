@@ -121,6 +121,11 @@ describe('Codex Search, ToS Guardrails & Manifest', () => {
     expect(validateSingleActionChatCommand('ty ss').allowed).toBe(true);
     expect(validateSingleActionChatCommand('/hideout\n/remaining').allowed).toBe(false);
     expect(validateSingleActionChatCommand('/unknownmacro').allowed).toBe(false);
+    // Callers send the text untrimmed, so surrounding line breaks and padding count too
+    for (const raw of ['\n/exit', '/invite Bob\n', '/hideout\u2028', '/hideout\u0085', `/hideout${' '.repeat(5000)}`]) {
+      expect(validateSingleActionChatCommand(raw).allowed).toBe(false);
+    }
+    expect(validateSingleActionChatCommand('/hideout ').allowed).toBe(true);
   });
 
   it('validates default settings schema and 3-pillar module registry', () => {

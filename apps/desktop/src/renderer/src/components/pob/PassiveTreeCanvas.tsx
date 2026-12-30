@@ -616,22 +616,27 @@ export function PassiveTreeCanvas({
     specDiff,
   ]);
 
-  // Pointer & Wheel interaction handlers
-  const handleWheel = (ev: React.WheelEvent<HTMLCanvasElement>) => {
-    ev.preventDefault();
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const sx = ev.clientX - rect.left;
-    const sy = ev.clientY - rect.top;
-    const before = screenToWorld(sx, sy);
+  // Zoom towards the cursor. React's own wheel listener is passive, so it cannot stop the panel
+  // around the canvas from scrolling.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (ev: WheelEvent) => {
+      ev.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const dx = ev.clientX - rect.left - size.width / 2;
+      const dy = ev.clientY - rect.top - size.height / 2;
+      const factor = ev.deltaY < 0 ? 1.18 : 1 / 1.18;
+      setCamera((prev) => {
+        const zoom = Math.max(0.018, Math.min(0.45, prev.zoom * factor));
+        return { x: prev.x + dx / prev.zoom - dx / zoom, y: prev.y + dy / prev.zoom - dy / zoom, zoom };
+      });
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [size.height, size.width]);
 
-    const factor = ev.deltaY < 0 ? 1.18 : 1 / 1.18;
-    const nextZoom = Math.max(0.018, Math.min(0.45, camera.zoom * factor));
-    const nextX = before.wx - (sx - size.width / 2) / nextZoom;
-    const nextY = before.wy - (sy - size.height / 2) / nextZoom;
-    setCamera({ x: nextX, y: nextY, zoom: nextZoom });
-  };
-
+  // Pointer interaction handlers
   const handleMouseDown = (ev: React.MouseEvent<HTMLCanvasElement>) => {
     if (ev.button !== 0) return;
     draggingRef.current = {
@@ -728,7 +733,8 @@ export function PassiveTreeCanvas({
     >
       <canvas
         ref={canvasRef}
-        onWheel={handleWheel}
+        role="img"
+        aria-label="Passive skill tree"
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}

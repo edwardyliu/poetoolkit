@@ -266,4 +266,40 @@ Item Level: 80`)!;
     const parsed = parsePoE2Item('Item Class: Rings\nRarity: constructor\nA\nGold Ring\n--------\nCorrupted')!;
     expect(parsed.rarity).toBe('Unknown');
   });
+
+  it.each(['', '\n--------\nCorrupted', '\n--------\nCorrupted\n--------\nNote: ~price 1 divine'])(
+    'skips the flavour text of a Unique followed by %j',
+    (footer) => {
+      const item = parsePoE2Item(
+        `Item Class: Amulets\nRarity: Unique\nIgnis\nGold Amulet\n--------\nItem Level: 80\n--------\n+50 to maximum Life\n--------\nA man's soul rules\nfrom a cavern of bone.${footer}`,
+      )!;
+      expect(item.mods.map((m) => m.displayText)).toEqual(['+50 to maximum Life']);
+    },
+  );
+
+  it('keeps the last modifier section of a corrupted Unique', () => {
+    const item = parsePoE2Item(
+      'Item Class: Amulets\nRarity: Unique\nIgnis\nGold Amulet\n--------\nItem Level: 80\n--------\n+50 to maximum Life\n--------\nCorrupted',
+    )!;
+    expect(item.mods).toHaveLength(1);
+  });
+
+  it('drops the unscalable marker so the modifier matches its trade stat', () => {
+    const item = parsePoE2Item(
+      'Item Class: Rings\nRarity: Rare\nDoom Loop\nGold Ring\n--------\nCannot be Frozen — Unscalable Value (implicit)\n--------\nCannot be Shocked - Unscalable Value',
+    )!;
+    expect(item.mods.map((m) => [m.template, m.origin])).toEqual([
+      ['Cannot be Frozen', 'implicit'],
+      ['Cannot be Shocked', 'explicit'],
+    ]);
+    expect(item.mods[0].rawText).toContain('Unscalable Value');
+  });
+
+  it('reads catalyst quality as quality, not as a modifier', () => {
+    const item = parsePoE2Item(
+      'Item Class: Rings\nRarity: Rare\nDoom Loop\nGold Ring\n--------\nQuality (Life Modifiers): +20% (augmented)\n--------\n+50 to maximum Life',
+    )!;
+    expect(item.quality).toBe(20);
+    expect(item.mods.map((m) => m.displayText)).toEqual(['+50 to maximum Life']);
+  });
 });

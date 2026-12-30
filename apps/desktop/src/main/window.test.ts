@@ -41,3 +41,13 @@ it('compares the dev server by origin, not by prefix', () => {
   expect(navigates('http://localhost:5173/index.html')).toBe(true);
   expect(navigates('http://localhost:5173.evil.example/')).toBe(false);
 });
+
+it('runs the renderer in the Chromium sandbox', () => {
+  createMainWindow({ log });
+  expect(BrowserWindow.created[0].options.webPreferences).toMatchObject({
+    sandbox: true,
+    contextIsolation: true,
+    nodeIntegration: false,
+    webSecurity: true,
+  });
+});

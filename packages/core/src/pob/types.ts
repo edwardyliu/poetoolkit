@@ -49,6 +49,17 @@ export interface PobZlibCodec {
   inflate(data: Uint8Array, maxOutputBytes?: number): Uint8Array;
 }
 
+/**
+ * Attributes of an imported PoB element that PoEToolkit has no field for, such as `skillPart`.
+ * Only letters and digits are allowed in names: upstream reads `x-level="1"` as `level`.
+ */
+const PobExtraAttrsSchema = z
+  .record(z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,63}$/), z.string().max(10_000))
+  .refine((attrs) => Object.keys(attrs).length <= 64, 'Too many attributes on one element');
+
+/** Child elements of an imported PoB element that PoEToolkit has no field for, one per entry. */
+const PobExtraXmlSchema = z.array(z.string().max(100_000)).max(500);
+
 /** Schema of a single item stored in a PoB build's `<Items>` pool. */
 export const PobBuildItemSchema = z.object({
   /** Numeric PoB item ID referenced by `<ItemSet>` slot mappings and jewel sockets. */
@@ -80,6 +91,10 @@ export const PobItemSetSchema = z.object({
   slots: z.record(z.string(), z.number().int().min(1)).default({}),
   /** Optional map of slots carrying `active="true"` (e.g. active Flasks and Charms). */
   activeSlots: z.record(z.string(), z.boolean()).optional(),
+  /** Other `<ItemSet>` attributes, such as the selected `weaponSet`, kept for calculation and export. */
+  extraAttrs: PobExtraAttrsSchema.optional(),
+  /** Other children of `<ItemSet>`, kept for calculation and export. */
+  extraXml: PobExtraXmlSchema.optional(),
 });
 
 /** One equipment loadout (`<ItemSet>`) of a PoB build. */
@@ -103,6 +118,13 @@ export const PobGemSchema = z.object({
   enabled: z.boolean().default(true),
   /** Instance count for multi-hit / minion / totem skills. */
   count: z.number().int().min(1).max(100).default(1),
+  /**
+   * Other `<Gem>` attributes, such as `skillPart` and `skillStageCount`, kept for calculation and
+   * export. They belong to this skill: leave them out when replacing the gem with another one.
+   */
+  extraAttrs: PobExtraAttrsSchema.optional(),
+  /** Other children of `<Gem>`, such as `<StatSetIndex>`; same rule as `extraAttrs`. */
+  extraXml: PobExtraXmlSchema.optional(),
 });
 
 /** One skill or support gem in a PoB build. */
@@ -124,6 +146,8 @@ export const PobSkillGroupSchema = z.object({
   mainActiveSkill: z.number().int().min(1).default(1),
   /** Ordered list of active and support gems in this setup. */
   gems: z.array(PobGemSchema).max(64).default([]),
+  /** Other `<Skill>` attributes, such as the weapon sets `set1` and `set2`, kept for calculation and export. */
+  extraAttrs: PobExtraAttrsSchema.optional(),
 });
 
 /** One skill setup in a PoB build. */
@@ -237,6 +261,8 @@ export const PobBuildDocumentSchema = z.object({
   skillSets: z.array(PobSkillSetSchema).max(50).optional(),
   /** Combat & environment configuration (`<Config>`). */
   config: PobBuildConfigSchema.prefault({}),
+  /** Children of `<Build>` the calculation needs: Spectres, Beast companions and Timeless Jewel data. */
+  buildXml: PobExtraXmlSchema.optional(),
   /** Unknown `<PathOfBuilding2>` XML fragments preserved verbatim for lossless re-export. */
   passthroughXml: z.array(z.string().max(1_000_000)).max(64).default([]),
   /** Epoch milliseconds when this build was created locally. */

@@ -110,8 +110,11 @@ export class BrowserWindow {
     listeners: new Map<string, AnyHandler>(),
     on: (event: string, listener: AnyHandler) => this.webContents.listeners.set(event, listener),
     setWindowOpenHandler: anyMock(),
+    getURL: vi.fn(() => ''),
+    executeJavaScript: anyMock(),
   };
-  constructor() {
+  /** @param options - Options the window was created with. */
+  constructor(readonly options: { webPreferences?: Record<string, unknown> } = {}) {
     BrowserWindow.created.push(this);
   }
   /** Marks the window closed. */

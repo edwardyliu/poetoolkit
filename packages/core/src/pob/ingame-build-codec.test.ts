@@ -674,4 +674,42 @@ describe('PoE 2 native in-game Build Planner (.build) codec', () => {
     expect(importHelmets(undefined, [1, 100]).equipped).toBe(1);
     expect(importHelmets([60, 100]).warnings).toEqual([]);
   });
+
+  it('leaves catalyst quality out of the exported item text', () => {
+    const markup = formatItemAdditionalTextMarkup({
+      id: 1,
+      name: 'Doom Loop',
+      baseType: 'Gold Ring',
+      rarity: 'Rare',
+      rawText: 'Rarity: Rare\nDoom Loop\nGold Ring\nQuality (Life Modifiers): +20%\nImplicits: 0\n+50 to maximum Life',
+    });
+    expect(markup).toContain('+50 to maximum Life');
+    expect(markup).not.toContain('Life Modifiers');
+  });
+
+  it('restores attribute choices from an exported .build file, per stage', () => {
+    const base = makeSampleBuild();
+    const doc = PobBuildDocumentSchema.parse({
+      ...base,
+      treeSpecs: [{ ...base.treeSpecs[1], nodes: [10, 11, 12], attributeChoices: { '11': 'int' } }],
+    });
+    const { json } = exportPobBuildToInGameJson(doc, ctx, { specIndex: 0 });
+    expect(importInGameBuildJsonToPob(json, ctx).doc.treeSpecs[0].attributeChoices).toEqual({ '11': 'int' });
+
+    const imported = importInGameBuildJsonToPob(
+      JSON.stringify({
+        name: 'Stages',
+        passives: [
+          { id: 'strength89', additional_text: '+5 Strength', level_interval: [1, 30] },
+          { id: 'strength89', additional_text: '+5 Dexterity', level_interval: [31, 90] },
+          // Free text from other tools, on a node without a choice
+          { id: 'weapon_damage_notable_1', additional_text: '+5 Strength' },
+        ],
+      }),
+      ctx,
+    );
+    expect(imported.doc.treeSpecs.map((s) => s.attributeChoices)).toEqual([{ '11': 'str' }, { '11': 'dex' }]);
+    const noted = JSON.stringify({ name: 'Note', passives: [{ id: 'strength89', additional_text: 'take +5 Strength' }] });
+    expect(importInGameBuildJsonToPob(noted, ctx).doc.treeSpecs[0].attributeChoices).toEqual({});
+  });
 });

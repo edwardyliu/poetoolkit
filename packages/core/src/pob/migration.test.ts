@@ -437,6 +437,7 @@ describe('buildPobMigrationPlan', () => {
         ],
       },
     ];
+    src.skillGroups = src.skillSets[0].skillGroups;
 
     const tgt = createBlankPobBuild({
       id: 'tgt-de',
@@ -483,6 +484,7 @@ describe('buildPobMigrationPlan', () => {
         ],
       },
     ];
+    tgt.skillGroups = tgt.skillSets[0].skillGroups;
 
     const plan = buildPobMigrationPlan({
       sourceBuild: src,
@@ -505,5 +507,45 @@ describe('buildPobMigrationPlan', () => {
     expect(aligned.gearSteps).toHaveLength(0);
     expect(aligned.gemSteps).toHaveLength(0);
     expect(aligned.phases[0].steps[0].id).toBe('prereq:ready');
+  });
+
+  it('compares the gems and gear of the chosen stages, with unsaved gem edits', () => {
+    const group = (nameSpec: string) => ({
+      label: '', slot: '', enabled: true, includeInFullDps: true, mainActiveSkill: 1,
+      gems: [{ nameSpec, level: 20, quality: 0, enabled: true, count: 1 }],
+    });
+    const ring = (id: number, name: string) => ({
+      id, name, baseType: 'Gold Ring', rarity: 'Rare', rawText: `Rarity: Rare\n${name}\nGold Ring`,
+    });
+    const build = createBlankPobBuild({ id: 'stages', className: 'Sorceress', level: 80 });
+    build.treeSpecs = ['Act 1', 'Endgame'].map((title) => ({ ...build.treeSpecs[0], title }));
+    build.items = [ring(1, 'Ring A'), ring(2, 'Ring B')];
+    build.itemSets = [
+      { id: 1, title: 'Act 1', slots: { 'Ring 1': 1 } },
+      { id: 2, title: 'Endgame', slots: { 'Ring 1': 2 } },
+    ];
+    build.skillSets = [
+      { id: 1, title: 'Act 1', skillGroups: [group('Spark')] },
+      { id: 2, title: 'Endgame', skillGroups: [group('Comet')] },
+    ];
+    build.activeItemSetId = 2;
+    build.activeSkillSetId = 2;
+    // The panel edits skillGroups only, not the active entry of skillSets
+    build.skillGroups = [group('Fireball')];
+
+    const input = { sourceBuild: build, sourceSpecIndex: 0, targetBuild: build, targetSpecIndex: 1 };
+    const plan = buildPobMigrationPlan(input);
+    expect(plan.gemSteps.map((s) => [s.action, s.gemName])).toEqual([
+      ['add-group', 'Fireball'],
+      ['remove-gem', 'Spark'],
+    ]);
+    expect(plan.gearSteps.map((s) => [s.currentItem?.name, s.targetItem?.name])).toEqual([['Ring A', 'Ring B']]);
+
+    // An explicit item set still wins over the stage's own
+    expect(buildPobMigrationPlan({ ...input, targetItemSetId: 1 }).gearSteps).toHaveLength(0);
+    // Without a source build, the target stage's gear and gems are used too
+    const fresh = buildPobMigrationPlan({ targetBuild: build, targetSpecIndex: 0 });
+    expect(fresh.gemSteps.map((s) => s.gemName)).toEqual(['Spark']);
+    expect(fresh.gearSteps.map((s) => s.targetItem?.name)).toEqual(['Ring A']);
   });
 });

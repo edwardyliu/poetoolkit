@@ -165,6 +165,11 @@ export interface PobRejectedRelease {
   atMs: number;
 }
 
+/** `kv_state` key of the repository a downloaded runtime version came from. */
+function sourceRepoKey(version: string): string {
+  return `plugin:pob:runtime:repo:${version}`;
+}
+
 function rejectedKey(version: string): string {
   return `plugin:pob:runtime:rejected:${version}`;
 }
@@ -178,7 +183,8 @@ function rejectedKey(version: string): string {
  */
 export class PobRuntimeUpdater {
   private readonly runtimeBaseDir: string;
-  private latestRelease: PobRuntimeReleaseInfo | null = null;
+  /** Result of the last successful check, and the repository it was made against. */
+  private latest: { repo: string; release: PobRuntimeReleaseInfo } | null = null;
   private status: PobRuntimeStatus;
   private opTail: Promise<unknown> = Promise.resolve();
   private readonly inFlight = new Map<string, Promise<unknown>>();
@@ -301,7 +307,8 @@ export class PobRuntimeUpdater {
   /**
    * Downloads the latest upstream release, verifies it against its `manifest.xml`, runs an isolated
    * headless smoke calculation, and swaps it into `<userData>/pob-runtime/<version>/`. A release
-   * that is already installed and verified is simply re-activated.
+   * that is already installed from the same repository and verified is simply re-activated. Checks
+   * again first when the configured repository changed since the last check.
    */
   async installLatestUpdate(options: PobRuntimeActivationOptions = {}): Promise<PobRuntimeStatus> {
     return this.runExclusive('install', () => this.doInstallLatestUpdate(options));
@@ -504,6 +511,14 @@ export class PobRuntimeUpdater {
     return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) ? repo : null;
   }
 
+  /** Whether an installed runtime came from `repo`; one with no recorded source is taken as matching. */
+  private isFromRepo(runtime: PobRuntimeVersionRecord, repo: string): boolean {
+    const source = runtime.isBundled
+      ? POB_UPSTREAM_GITHUB_REPO
+      : this.localDb.getJson<string>(sourceRepoKey(runtime.version));
+    return !source || source.toLowerCase() === repo.toLowerCase();
+  }
+
   private async fetchWithTimeout<T>(
     url: string,
     headers: Record<string, string>,
@@ -620,7 +635,7 @@ export class PobRuntimeUpdater {
         } satisfies CachedReleaseCheck);
       }
 
-      this.latestRelease = release;
+      this.latest = { repo, release };
       const active = this.localDb.getActivePobRuntimeVersion();
       const isNewer =
         !active ||
@@ -649,14 +664,15 @@ export class PobRuntimeUpdater {
   }
 
   private async doInstallLatestUpdate(options: PobRuntimeActivationOptions): Promise<PobRuntimeStatus> {
-    if (!this.latestRelease) {
+    // The repository setting may have changed since the last check.
+    if (!this.latest || this.latest.repo !== this.resolveRepo()) {
       const checked = await this.doCheckForUpdates();
-      if (checked.updateStatus === 'error' || !this.latestRelease) {
+      if (checked.updateStatus !== 'update-available' || !this.latest) {
         return checked;
       }
     }
 
-    const release = this.latestRelease;
+    const { repo, release } = this.latest;
     if (!isAllowedUpstreamGithubUrl(release.zipballUrl)) {
       return this.emitStatus({
         updateStatus: 'error',
@@ -686,7 +702,8 @@ export class PobRuntimeUpdater {
           detail: `PoB-PoE2 runtime v${existing.version} is already installed.`,
         });
       }
-      return this.doRollback(existing.version, options);
+      // The same version from another repository is different code, so it is downloaded and replaced.
+      if (this.isFromRepo(existing, repo)) return this.doRollback(existing.version, options);
     }
 
     const safeVer = release.version.replace(/[^A-Za-z0-9._-]/g, '_');
@@ -771,6 +788,7 @@ export class PobRuntimeUpdater {
           manifestVerifiedFiles: extracted.manifestCheck?.verifiedFiles,
         };
         this.localDb.upsertPobRuntimeVersion(installed);
+        this.localDb.setJson(sourceRepoKey(installed.version), repo);
         return installed;
       });
       if (smoke.artReport) this.recordArtReport(smoke.artReport);

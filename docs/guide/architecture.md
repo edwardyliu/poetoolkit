@@ -262,7 +262,7 @@ Everything lives in `<userData>/poetoolkit.sqlite`, managed by {js:obj}`LocalSql
 | Table | Contents | Lifetime |
 | :--- | :--- | :--- |
 | `kv_state` | `app_settings` (including `plugins`), UI drafts, plugin state keys (`plugin:<id>:...`) | Permanent; settings mirrored to `poetoolkit-settings.json` |
-| `api_cache` | poe.ninja, Trade2 static data, leagues, wiki, updater checks | TTL per namespace (15 min to 24 h) |
+| `api_cache` | poe.ninja, Trade2 static data, leagues, wiki, app and PoB runtime update checks, PoB passive trees and planner catalogs, `pobb.in` codes | TTL per namespace (15 min to 30 days); PoB trees and catalogs are also cleared when the active runtime changes |
 | `stash_sync_meta` + `stash_items` | Indexed public stash per account and league | 10 min freshness for background sync |
 | `pob_builds` | Saved Path of Building builds and which one is active | Until deleted |
 | `pob_build_snapshots` | Saved snapshots of each build | Until deleted, or with their build |
