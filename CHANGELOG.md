@@ -68,6 +68,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Stash tabs that share a name keep their place in the tab order, and importing a stash file with such tabs no longer loses items.
 - A community route card with an unusual ID such as `constructor` no longer hides all route cards.
 - Plugins: disabling a plugin also disables plugins that depend on it indirectly, and Settings says when a plugin's invalid saved settings were reset.
+- PoB calculations now follow the build's own settings, so DPS, EHP and attributes can change for existing builds:
+  - Strength, Dexterity and Intelligence choices on passive nodes are imported from and exported to desktop PoB, and count in the results.
+  - The enemy preset is always passed to the engine. `None` was calculated against a Pinnacle boss before; blank builds now really use a standard monster. Uber is kept, and a build that names no preset is shown as Pinnacle, as in desktop PoB.
+  - Imported skill groups count in Full DPS only when their author ticked them. Import a saved build again to correct its total.
+  - Custom modifiers and all config sets of an imported build are kept.
+- Price checks and the PoB gear view read more item text: headers of unique, fractured, desecrated and crafted modifiers, `Requires: Level N` lines, negative roll ranges, and Fire, Cold and Lightning Damage, which now count in the weapon's DPS.
+- Importing an in-game `.build` file that lists several items for one slot equips the highest-level one.
+- Build sync and league detection find the game's folder when Windows Documents was moved, for example by OneDrive.
+- A chosen browser that fails to start is reported instead of causing an unexpected error.
 
 ### Deprecated
 - `BUILTIN_TOOL_MODULES` / `ToolModuleManifest` (unused by the host; read plugin manifests instead).

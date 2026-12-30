@@ -29,6 +29,12 @@ export function parseSteamLibraryFolders(vdfContent: string): string[] {
 export class WindowsPlatformPaths implements IPlatformPaths {
   readonly platform = 'win32' as const;
 
+  /**
+   * @param documentsDir - The user's Documents folder, which OneDrive or a policy may have moved.
+   *   Defaults to `Documents` in the user profile.
+   */
+  constructor(private readonly documentsDir?: string) {}
+
   getCandidateClientLogPaths(): string[] {
     const programFilesX86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
     const programFiles = process.env['ProgramFiles'] || 'C:\\Program Files';
@@ -84,15 +90,16 @@ export class WindowsPlatformPaths implements IPlatformPaths {
   }
 
   getLootFilterDirectory(): string {
-    return path.join(os.homedir(), 'Documents', 'My Games', 'Path of Exile 2');
+    const documentsDir =
+      this.documentsDir || path.join(process.env.USERPROFILE || os.homedir(), 'Documents');
+    return path.join(documentsDir, 'My Games', 'Path of Exile 2');
   }
 
   getGameConfigPath(): string {
-    return path.join(os.homedir(), 'Documents', 'My Games', 'Path of Exile 2', 'poe2_production_Config.ini');
+    return path.join(this.getLootFilterDirectory(), 'poe2_production_Config.ini');
   }
 
   getBuildPlannerDirectory(): string {
-    const profileDir = process.env.USERPROFILE || os.homedir();
-    return path.join(profileDir, 'Documents', 'My Games', 'Path of Exile 2', 'BuildPlanner');
+    return path.join(this.getLootFilterDirectory(), 'BuildPlanner');
   }
 }
