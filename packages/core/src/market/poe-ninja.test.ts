@@ -242,4 +242,41 @@ describe('PoeNinjaEconomyService', () => {
     expect(svcB.getSnapshot().divineToExalted).toBe(140);
     expect(svcB.lookupByName('Divine Orb')?.exaltedValue).toBe(140);
   });
+
+  it('keeps uniques that share a name on different base types apart', async () => {
+    const service = new PoeNinjaEconomyService(async (url) => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () =>
+        url.includes('type=UniqueJewels')
+          ? {
+              lines: [
+                { id: 1, name: 'Grand Spectrum', baseType: 'Ruby', exaltedValue: 600 },
+                { id: 2, name: 'Grand Spectrum', baseType: 'Emerald', exaltedValue: 1 },
+                { id: 3, name: 'Prism of Belief', baseType: 'Diamond', exaltedValue: 5 },
+              ],
+            }
+          : { lines: [] },
+      text: async () => '',
+    }));
+    await service.refresh('Standard');
+    const restored = new PoeNinjaEconomyService(async () => {
+      throw new Error('offline');
+    });
+    restored.hydrateCache(JSON.parse(JSON.stringify(service.exportCache())));
+
+    const unique = (name: string, baseType: string) =>
+      parsePoE2Item(`Item Class: Jewels\nRarity: Unique\n${name}\n${baseType}\n--------\nItem Level: 80`)!;
+    for (const economy of [service, restored]) {
+      expect(economy.getSnapshot().entriesCount).toBe(3);
+      expect(economy.lookupItem(unique('Grand Spectrum', 'Ruby'))?.exaltedValue).toBe(600);
+      expect(economy.lookupItem(unique('Grand Spectrum', 'Emerald'))?.exaltedValue).toBe(1);
+      // No price is better than the price of another base
+      expect(economy.lookupItem(unique('Grand Spectrum', 'Sapphire'))).toBeUndefined();
+      expect(economy.lookupByName('Grand Spectrum')).toBeUndefined();
+      expect(economy.lookupByName('Prism of Belief')?.exaltedValue).toBe(5);
+      expect(economy.searchEntries('grand spectrum').map((e) => e.id)).toEqual(['1', '2']);
+    }
+  });
 });
