@@ -45,6 +45,11 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: npm run smoke
 
+      - name: Overlay behavior against a stand-in game window (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: ./scripts/overlay-standin-test.ps1
+
       - name: Upload coverage report artifact
         if: matrix.os == 'windows-latest'
         uses: actions/upload-artifact@v4
