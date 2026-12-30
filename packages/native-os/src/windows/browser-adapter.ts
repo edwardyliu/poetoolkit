@@ -61,7 +61,7 @@ export function isAllowedWebUrl(url: string): boolean {
 /**
  * Windows v1.0 browser auto-scanner & launcher.
  * Scans standard Windows install directories for Chrome, Edge, Firefox, Brave,
- * Opera / Opera GX, Vivaldi, Arc, Floorp, and Zen without touching the registry.
+ * Opera / Opera GX, Vivaldi, Floorp, and Zen without touching the registry.
  */
 export class WindowsBrowserLauncherAdapter implements IBrowserLauncherAdapter {
   private readonly existsSyncFn: (p: string) => boolean;
